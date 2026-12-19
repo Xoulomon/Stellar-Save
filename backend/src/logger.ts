@@ -21,6 +21,44 @@ export { logger as default } from './lib/logger';
 import { logger as baseLogger } from './lib/logger';
 
 /**
+ * Injectable logger service (issue #2222).
+ *
+ * Wraps the structured logger so that services can constructor-inject the
+ * logger (e.g. `constructor(private readonly logger: LoggerService)`) and
+ * tests can substitute a mock/spy implementation without touching module-level
+ * singletons. All request-correlation and redaction behavior is delegated to
+ * the underlying structured logger, so it is unchanged.
+ */
+export class LoggerService {
+  private readonly scopedLogger: typeof baseLogger;
+
+  constructor(scope?: string) {
+    this.scopedLogger = scope ? baseLogger.child({ scope }) : baseLogger;
+  }
+
+  /** Create a child logger bound to a narrower scope. */
+  child(scope: string): LoggerService {
+    return new LoggerService(scope);
+  }
+
+  debug(message: string, meta?: Record<string, unknown>): void {
+    this.scopedLogger.debug(message, meta);
+  }
+
+  info(message: string, meta?: Record<string, unknown>): void {
+    this.scopedLogger.info(message, meta);
+  }
+
+  warn(message: string, meta?: Record<string, unknown>): void {
+    this.scopedLogger.warn(message, meta);
+  }
+
+  error(message: string, meta?: Record<string, unknown>): void {
+    this.scopedLogger.error(message, meta);
+  }
+}
+
+/**
  * Create a child logger bound to a module/component scope.
  *
  * Prefer this over ad-hoc `console.log`/`console.error` calls so that every
