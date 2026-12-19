@@ -11,21 +11,26 @@
 
 import { Router } from 'express';
 
+import { AppError } from '../lib/errors';
+import { paginate, parsePaginationQuery } from '../lib/pagination';
+
+import type { NextFunction } from 'express';
+
 export interface InsuranceClaim {
   id: string;
   groupId: string;
   claimant: string;
-  amount: number;      // in XLM
+  amount: number; // in XLM
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
-  createdAt: string;   // ISO-8601
+  createdAt: string; // ISO-8601
   resolvedAt?: string;
 }
 
 export interface InsurancePool {
   groupId: string;
   enabled: boolean;
-  balance: number;     // in XLM
+  balance: number; // in XLM
   premiumRate: number; // 0.0–1.0  (e.g. 0.05 = 5 % of contribution)
   claims: InsuranceClaim[];
 }
@@ -55,6 +60,14 @@ export function createInsuranceRouter(): Router {
     res.json(pool);
   });
 
+  // GET /api/v1/groups/:groupId/insurance/claims
+  // Paginated claim history (standardized pagination, Issue #2064)
+  router.get('/claims', (req, res) => {
+    const pool = getOrCreate(req.params['groupId'] as string);
+    const { page, pageSize } = parsePaginationQuery(req.query as Record<string, unknown>);
+    res.json(paginate(pool.claims, page, pageSize));
+  });
+
   // PUT /api/v1/groups/:groupId/insurance
   // Enable/update insurance settings (called on group creation or update)
   router.put('/', (req, res) => {
@@ -79,12 +92,14 @@ export function createInsuranceRouter(): Router {
   });
 
   // POST /api/v1/groups/:groupId/insurance/claim
-  router.post('/claim', (req, res) => {
+  router.post('/claim', (req, res, next: NextFunction) => {
     const groupId = req.params['groupId'] as string;
     const pool = getOrCreate(groupId);
 
     if (!pool.enabled) {
-      return res.status(400).json({ error: 'Insurance pool is not enabled for this group.' });
+      return next(
+        new AppError('INSURANCE_NOT_ENABLED', 'Insurance pool is not enabled for this group.', 400)
+      );
     }
 
     const { claimant, amount, reason } = req.body as {
@@ -94,11 +109,15 @@ export function createInsuranceRouter(): Router {
     };
 
     if (!claimant || !amount || !reason) {
-      return res.status(400).json({ error: 'claimant, amount, and reason are required.' });
+      return next(
+        new AppError('MISSING_FIELDS', 'claimant, amount, and reason are required.', 400)
+      );
     }
 
     if (amount > pool.balance) {
-      return res.status(400).json({ error: 'Insufficient insurance pool balance.' });
+      return next(
+        new AppError('INSUFFICIENT_BALANCE', 'Insufficient insurance pool balance.', 400)
+      );
     }
 
     const claim: InsuranceClaim = {

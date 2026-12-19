@@ -4,15 +4,13 @@
 //! reaches a terminal state (Completed or Cancelled).
 //!
 //! ## Storage layout
-//! - `GroupKey::Rating(group_id, member)` → `RatingEntry`  (per-member rating)
-//! - `GroupKey::RatingAggregate(group_id)` → `RatingAggregate` (running totals)
+//! - `StorageKey::GrpRate(group_id, member)` → `RatingEntry`  (per-member rating)
+//! - `StorageKey::GrpRateA(group_id)` → `RatingAggregate` (running totals)
 
 use soroban_sdk::{contracttype, Address, Env, String};
 
 use crate::{
-    error::StellarSaveError,
-    events::EventEmitter,
-    group::Group,
+    auth::is_active_member, error::StellarSaveError, events::EventEmitter, group::Group,
     storage::StorageKeyBuilder,
 };
 
@@ -99,8 +97,7 @@ pub fn rate_group(
     }
 
     // 3. Caller must be a member
-    let profile_key = StorageKeyBuilder::member_profile(group_id, caller.clone());
-    if !env.storage().persistent().has(&profile_key) {
+    if !is_active_member(env, group_id, &caller) {
         return Err(StellarSaveError::NotMember);
     }
 
@@ -207,13 +204,17 @@ pub fn get_member_rating(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{group::Group, storage::StorageKeyBuilder, MemberProfile};
+    use crate::{
+        group::{Group, GroupStatus},
+        storage::StorageKeyBuilder,
+        MemberProfile,
+    };
     use soroban_sdk::{testutils::Address as _, Address, Env, String};
 
     /// Store a minimal completed group + member profile.
     fn setup(env: &Env, group_id: u64, member: &Address) {
         let creator = Address::generate(env);
-        let mut g = Group::new(group_id, creator.clone(), 100, 604800, 5, 2, 1000, 0);
+        let mut g = Group::new(env, group_id, creator.clone(), 100, 604800, 5, 2, 1000, 0);
         g.status = GroupStatus::Completed;
         g.member_count = 1;
 
@@ -329,7 +330,7 @@ mod tests {
 
         // Active group (not terminal)
         let creator = Address::generate(&env);
-        let g = Group::new(1, creator, 100, 604800, 5, 2, 1000, 0);
+        let g = Group::new(&env, 1, creator, 100, 604800, 5, 2, 1000, 0);
         env.storage()
             .persistent()
             .set(&StorageKeyBuilder::group_data(1), &g);

@@ -1,34 +1,18 @@
-import { lazy, Suspense } from "react";
-import { Box } from "@mui/material";
-import { useDeepLink } from "./hooks/useDeepLink";
-import "./App.css";
-import { useOfflineSyncInit } from "./hooks/useOfflineSync";
-import { CardSkeleton } from "./components/Skeleton";
+import { lazy, Suspense } from 'react';
 
-const AppRouter = lazy(() =>
-  import("./routing/AppRouter").then((m) => ({ default: m.AppRouter }))
-);
+import './App.css';
+import { useDeepLink } from './hooks/useDeepLink';
+import { RouteLoadingFallback } from './routing/RouteLoadingFallback';
 
-function RouteLoadingFallback() {
-  return (
-    <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", p: 2 }}>
-      <Box sx={{ width: "100%", maxWidth: 400 }}>
-        <CardSkeleton height={300} lines={3} />
-      </Box>
-    </Box>
-  );
-}
+const AppRouter = lazy(() => import('./routing/AppRouter').then((m) => ({ default: m.AppRouter })));
 
 export default function App() {
   // Initialize deep link handler
   useDeepLink();
 
   return (
-    <>
-      <Suspense fallback={<RouteLoadingFallback />}>
-        <AppRouter />
-      </Suspense>
-      <FeedbackWidget />
-    </>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <AppRouter />
+    </Suspense>
   );
 }

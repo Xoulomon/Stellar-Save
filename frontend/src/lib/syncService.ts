@@ -1,6 +1,6 @@
 /**
  * syncService.ts — Handles offline/online sync and queue management
- * 
+ *
  * Manages:
  * - Online/offline detection
  * - Background sync on foreground and interval
@@ -26,6 +26,7 @@ import {
   type SyncQueueItem,
 } from './db';
 import { fetchGroup, fetchGroups, type DetailedGroup } from '../utils/groupApi';
+
 import type { PublicGroup } from '../types/group';
 
 const SYNC_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -80,10 +81,10 @@ export function stopSyncService(): void {
 async function handleOnline(): Promise<void> {
   await updateSyncMetadata({ isOnline: true });
   notifyConnectionStatus('online');
-  
+
   // Trigger sync immediately
   void syncAll();
-  
+
   // Start periodic sync
   startPeriodicSync();
 }
@@ -91,10 +92,10 @@ async function handleOnline(): Promise<void> {
 async function handleOffline(): Promise<void> {
   await updateSyncMetadata({ isOnline: false });
   notifyConnectionStatus('offline');
-  
+
   // Mark cached data as potentially stale
   await markGroupsAsStale();
-  
+
   // Stop periodic sync
   stopPeriodicSync();
 }
@@ -109,7 +110,7 @@ async function handleVisibilityChange(): Promise<void> {
 
 function startPeriodicSync(): void {
   if (syncIntervalId !== null) return;
-  
+
   syncIntervalId = window.setInterval(() => {
     if (navigator.onLine) {
       void syncAll();
@@ -152,7 +153,7 @@ export async function syncAll(): Promise<void> {
     await updateSyncMetadata({ lastSync: new Date(), isOnline: true });
 
     notifySyncStatus('idle');
-  } catch (error) {
+  } catch {
     notifySyncStatus('error');
   } finally {
     isCurrentlySyncing = false;
@@ -195,27 +196,22 @@ async function replayQueue(): Promise<void> {
 }
 
 /**
+ * Stub contract invoker — replaced once Soroban integration is complete.
+ * Tracking issue: #13, #36
+ * Methods awaiting implementation: contribution, join_group, create_group, update_group
+ */
+export async function contractInvoker(method: SyncQueueItem['type'], _args: unknown): Promise<void> {
+  // TODO: Replace with real Soroban contract call per method when integrated.
+  // Each method below maps to a contract entrypoint; keep this single location
+  // for the stub so integration happens in one place.
+  throw new Error(`Contract method not yet implemented: ${method}`);
+}
+
+/**
  * Execute a queued action
  */
-async function executeQueuedAction(item: SyncQueueItem): Promise<void> {
-  switch (item.type) {
-    case 'contribution':
-      // TODO: Call actual contract method when integrated
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      break;
-    case 'join_group':
-      // TODO: Call actual contract method when integrated
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      break;
-    case 'create_group':
-      // TODO: Call actual contract method when integrated
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      break;
-    case 'update_group':
-      // TODO: Call actual contract method when integrated
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      break;
-  }
+export async function executeQueuedAction(item: SyncQueueItem): Promise<void> {
+  await contractInvoker(item.type, item.payload);
 }
 
 /**
@@ -256,10 +252,7 @@ async function refreshCache(): Promise<void> {
 /**
  * Queue an action for later execution (when offline)
  */
-export async function queueAction(
-  type: SyncQueueItem['type'],
-  payload: unknown
-): Promise<string> {
+export async function queueAction(type: SyncQueueItem['type'], payload: unknown): Promise<string> {
   const id = await addToSyncQueue({
     type,
     payload,
@@ -285,7 +278,7 @@ export async function getCachedGroupWithStatus(
   groupId: string
 ): Promise<{ group: DetailedGroup | null; isStale: boolean; fromCache: boolean }> {
   const cached = await getCachedGroup(groupId);
-  
+
   if (!cached) {
     return { group: null, isStale: false, fromCache: false };
   }
@@ -305,7 +298,7 @@ export async function getCachedGroupsListWithStatus(): Promise<{
   fromCache: boolean;
 }> {
   const cached = await getCachedGroupsList();
-  
+
   if (!cached) {
     return { groups: [], isStale: false, fromCache: false };
   }

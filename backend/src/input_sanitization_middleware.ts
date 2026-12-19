@@ -1,12 +1,13 @@
 /**
  * Input Sanitization Middleware (Issue #1103)
- * 
+ *
  * Comprehensive input sanitization for all user inputs to prevent
  * XSS, SQL injection, and other injection attacks.
  */
 
-import { Request, Response, NextFunction } from 'express';
 import { logger } from './logger';
+
+import type { Request, Response, NextFunction } from 'express';
 
 // HTML entity encoding map
 const HTML_ENTITIES: Record<string, string> = {
@@ -53,10 +54,7 @@ export class InputSanitizer {
   /**
    * Sanitize a string value
    */
-  static sanitizeString(
-    value: string,
-    options: SanitizationOptions = {}
-  ): string {
+  static sanitizeString(value: string, options: SanitizationOptions = {}): string {
     let sanitized = value;
 
     // Trim whitespace
@@ -83,10 +81,11 @@ export class InputSanitizer {
     // HTML encode if not allowing HTML
     if (!options.allowHtml) {
       sanitized = this.encodeHtml(sanitized);
-      
+
       // Check for dangerous patterns even after encoding
       for (const pattern of DANGEROUS_PATTERNS) {
-        if (pattern.test(value)) { // Check original value
+        if (pattern.test(value)) {
+          // Check original value
           logger.warn('XSS attempt detected', {
             field: options.fieldName,
             pattern: pattern.source,
@@ -102,7 +101,7 @@ export class InputSanitizer {
    * HTML entity encoding
    */
   static encodeHtml(text: string): string {
-    return text.replace(/[&<>"'\/]/g, (char) => HTML_ENTITIES[char] || char);
+    return text.replace(/[&<>"'/]/g, (char) => HTML_ENTITIES[char] || char);
   }
 
   /**
@@ -118,10 +117,7 @@ export class InputSanitizer {
   /**
    * Sanitize an entire object recursively
    */
-  static sanitizeObject(
-    obj: any,
-    options: SanitizationOptions = {}
-  ): any {
+  static sanitizeObject(obj: unknown, options: SanitizationOptions = {}): unknown {
     if (obj === null || obj === undefined) {
       return obj;
     }
@@ -139,7 +135,7 @@ export class InputSanitizer {
     }
 
     if (typeof obj === 'object') {
-      const sanitized: any = {};
+      const sanitized: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(obj)) {
         // Sanitize the key as well
         const sanitizedKey = this.sanitizeString(key, { ...options, maxLength: 100 });
@@ -157,7 +153,7 @@ export class InputSanitizer {
   /**
    * Validate and sanitize common field types
    */
-  static sanitizeGroupMetadata(metadata: any): any {
+  static sanitizeGroupMetadata(metadata: unknown): unknown {
     return this.sanitizeObject(metadata, {
       allowHtml: false,
       maxLength: 500,
@@ -165,7 +161,7 @@ export class InputSanitizer {
     });
   }
 
-  static sanitizeProfileData(profile: any): any {
+  static sanitizeProfileData(profile: unknown): unknown {
     return this.sanitizeObject(profile, {
       allowHtml: false,
       maxLength: 1000,
@@ -217,11 +213,7 @@ export class InputSanitizer {
 /**
  * Express middleware for automatic input sanitization
  */
-export const sanitizeInputMiddleware = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void => {
+export const sanitizeInputMiddleware = (req: Request, res: Response, next: NextFunction): void => {
   try {
     // Sanitize body
     if (req.body && typeof req.body === 'object') {
@@ -270,7 +262,7 @@ export const sanitizeGroupMetadataMiddleware = (
       req.body.metadata = InputSanitizer.sanitizeGroupMetadata(req.body.metadata);
     }
     next();
-  } catch (error) {
+  } catch {
     res.status(400).json({
       error: 'Invalid metadata',
       message: 'Group metadata contains invalid content',
@@ -291,7 +283,7 @@ export const sanitizeProfileMiddleware = (
       req.body.profile = InputSanitizer.sanitizeProfileData(req.body.profile);
     }
     next();
-  } catch (error) {
+  } catch {
     res.status(400).json({
       error: 'Invalid profile data',
       message: 'Profile contains invalid content',

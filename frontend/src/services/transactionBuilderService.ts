@@ -1,29 +1,16 @@
-import {
-  TransactionBuilder,
-  BASE_FEE,
-  Operation,
-  Networks,
-  SorobanRpc,
-  Contract,
-  Asset,
-} from '@stellar/stellar-sdk';
+import { Operation, SorobanRpc, Contract, Asset } from '@stellar/stellar-sdk';
+
+import { buildTransaction, DUMMY_ADDRESS } from './transactionSigningService';
+import { logger } from '../lib/logger';
+import { rpcServer } from '../lib/rpcClient';
+
 import type {
   TransactionBuilderStep,
   SimulationResult,
   TransactionTemplate,
 } from '../types/transactionBuilder';
 
-const RPC_URL =
-  (import.meta.env['VITE_STELLAR_RPC_URL'] as string | undefined) ??
-  'https://soroban-testnet.stellar.org';
-
-const NETWORK_PASSPHRASE =
-  (import.meta.env['VITE_STELLAR_NETWORK'] as string | undefined) === 'mainnet'
-    ? Networks.PUBLIC
-    : Networks.TESTNET;
-
 const TEMPLATES_STORAGE_KEY = 'stellar-save:tx-templates';
-const DUMMY_ADDRESS = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN';
 
 function buildOperations(steps: TransactionBuilderStep[]) {
   const ops: ReturnType<typeof Operation.payment>[] = [];
@@ -37,7 +24,7 @@ function buildOperations(steps: TransactionBuilderStep[]) {
           Operation.payment({
             destination: p.destination || DUMMY_ADDRESS,
             amount: p.amount || '0',
-          }),
+          })
         );
         break;
 
@@ -46,7 +33,7 @@ function buildOperations(steps: TransactionBuilderStep[]) {
           Operation.manageData({
             name: p.key || '',
             value: p.value || null,
-          }),
+          })
         );
         break;
 
@@ -57,7 +44,7 @@ function buildOperations(steps: TransactionBuilderStep[]) {
             buying: new Asset(p.buying || 'XLM', p.buyingIssuer || ''),
             amount: p.amount || '0',
             price: p.price || '1.0',
-          }),
+          })
         );
         break;
 
@@ -78,7 +65,7 @@ function buildOperations(steps: TransactionBuilderStep[]) {
 
 export async function simulateTransaction(
   steps: TransactionBuilderStep[],
-  sourceAddress?: string,
+  sourceAddress?: string
 ): Promise<SimulationResult> {
   try {
     const ops = buildOperations(steps);
@@ -93,7 +80,7 @@ export async function simulateTransaction(
       };
     }
 
-    const server = new SorobanRpc.Server(RPC_URL, { allowHttp: false });
+    const server = rpcServer;
     const address = sourceAddress || DUMMY_ADDRESS;
     const account = await server.getAccount(address).catch(() => ({
       accountId: () => address,
@@ -101,22 +88,14 @@ export async function simulateTransaction(
       incrementSequenceNumber: () => undefined,
     }));
 
-    const builder = new TransactionBuilder(
-      account as Parameters<typeof TransactionBuilder>[0],
-      { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE },
-    );
-
-    for (const op of ops) {
-      builder.addOperation(op);
-    }
-
-    const built = builder.setTimeout(30).build();
+    const built = buildTransaction(account as Parameters<typeof buildTransaction>[0], ops);
     const simResult = await server.simulateTransaction(built);
 
     if (SorobanRpc.Api.isSimulationError(simResult)) {
-      const errStr = simResult.error instanceof Error
-        ? simResult.error.message
-        : String(simResult.error || 'Simulation failed');
+      const errStr =
+        simResult.error instanceof Error
+          ? simResult.error.message
+          : String(simResult.error || 'Simulation failed');
       return {
         success: false,
         feeEstimate: '0',
@@ -133,9 +112,7 @@ export async function simulateTransaction(
     const warnings: string[] = [];
 
     if (SorobanRpc.Api.isSimulationSuccess(simResult)) {
-      const minFee = simResult.minResourceFee
-        ? Number(simResult.minResourceFee) / 1e7
-        : 0;
+      const minFee = simResult.minResourceFee ? Number(simResult.minResourceFee) / 1e7 : 0;
       feeInXlm = Math.max(feeInXlm, minFee);
 
       if (simResult.footprint) {
@@ -174,7 +151,10 @@ export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function createStep(type: TransactionBuilderStep['type'], index: number): TransactionBuilderStep {
+export function createStep(
+  type: TransactionBuilderStep['type'],
+  index: number
+): TransactionBuilderStep {
   const labels: Record<string, string> = {
     payment: 'Payment',
     contract_call: 'Contract Call',
@@ -199,15 +179,20 @@ export function saveTemplate(template: TransactionTemplate): void {
   try {
     const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
     const templates: TransactionTemplate[] = raw ? JSON.parse(raw) : [];
-    const idx = templates.findIndex(t => t.id === template.id);
+    const idx = templates.findIndex((t) => t.id === template.id);
     if (idx >= 0) {
       templates[idx] = { ...template, updatedAt: Date.now() };
     } else {
-      templates.push({ ...template, id: generateId(), createdAt: Date.now(), updatedAt: Date.now() });
+      templates.push({
+        ...template,
+        id: generateId(),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
     }
     localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(templates));
   } catch {
-    console.warn('Failed to save template');
+    logger.warn('Failed to save template');
   }
 }
 
@@ -226,10 +211,10 @@ export function deleteTemplate(id: string): void {
     const templates: TransactionTemplate[] = raw ? JSON.parse(raw) : [];
     localStorage.setItem(
       TEMPLATES_STORAGE_KEY,
-      JSON.stringify(templates.filter(t => t.id !== id)),
+      JSON.stringify(templates.filter((t) => t.id !== id))
     );
   } catch {
-    console.warn('Failed to delete template');
+    logger.warn('Failed to delete template');
   }
 }
 
@@ -239,12 +224,14 @@ export function generateShareCode(template: TransactionTemplate): string {
       n: template.name,
       d: template.description,
       s: template.steps.map(({ id: _id, ...rest }) => rest),
-    }),
+    })
   );
   return data;
 }
 
-export function decodeShareCode(code: string): Omit<TransactionTemplate, 'id' | 'createdAt' | 'updatedAt'> | null {
+export function decodeShareCode(
+  code: string
+): Omit<TransactionTemplate, 'id' | 'createdAt' | 'updatedAt'> | null {
   try {
     const data = JSON.parse(atob(code));
     return {

@@ -1,46 +1,58 @@
+import { useQueryClient } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+
 import { CreateGroupForm } from '../components/CreateGroupForm';
+import { ErrorState } from '../components/ErrorState';
+import { LoadingState } from '../components/LoadingState';
 import { useWallet } from '../hooks/useWallet';
+import { logger } from '../lib/logger';
+import { queryKeys } from '../lib/queryKeys';
+import { createGroup } from '../utils/groupApi';
 import { updateInsuranceSettings } from '../utils/insuranceApi';
+
 import type { GroupData } from '../utils/groupApi';
 
 const CreateGroupPage: React.FC = () => {
   const { activeAddress } = useWallet();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [txStatus, setTxStatus] = useState<string>('');
+  const [txError, setTxError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const handleSubmit = async (data: GroupData) => {
     if (!activeAddress) {
-      alert("Please connect your Freighter wallet first!");
+      setTxError('Please connect your Freighter wallet first!');
       return;
     }
 
     setIsSubmitting(true);
-    setTxStatus("Submitting transaction to Stellar…");
+    setTxError(null);
+    setSuccessMessage(null);
 
     try {
-      // TODO: Replace with actual Soroban contract call
-
-      // Simulate a group ID returned from the contract
-      const mockGroupId = `group-${Date.now()}`;
+      const groupId = await createGroup(data);
 
       // Persist insurance settings if enabled
       if (data.insuranceEnabled) {
-        setTxStatus("Configuring insurance pool…");
-        await updateInsuranceSettings(mockGroupId, {
+        await updateInsuranceSettings(groupId, {
           enabled: true,
           premiumRate: data.insurancePremiumRate / 100,
         });
       }
 
-      setTxStatus("✅ Group created successfully!");
-      setTimeout(() => navigate('/dashboard'), 2500);
+      // A brand-new group should show up in the shared groups list the
+      // next time GroupsPage/BrowseGroupsPage read from the cache.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.groups.all() });
+      setSuccessMessage('Group created successfully');
+      setTimeout(() => navigate(`/groups/${groupId}`), 2000);
     } catch (error) {
-      console.error("Failed to create group:", error);
-      setTxStatus("❌ Failed to create group. Please try again.");
+      logger.error('Failed to create group:', error);
+      setTxError(
+        error instanceof Error ? error.message : 'Failed to create group. Please try again.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -52,9 +64,7 @@ const CreateGroupPage: React.FC = () => {
     <div className="create-group-page">
       <div className="page-header">
         <h1>Create New ROSCA Group</h1>
-        <p className="page-subtitle">
-          Set up a new Rotating Savings and Credit Association group
-        </p>
+        <p className="page-subtitle">Set up a new Rotating Savings and Credit Association group</p>
       </div>
 
       <CreateGroupForm
@@ -63,10 +73,16 @@ const CreateGroupPage: React.FC = () => {
         isSubmitting={isSubmitting}
       />
 
-      {txStatus && (
-        <div className="tx-status-message">
-          <p>{txStatus}</p>
+      {isSubmitting && <LoadingState message="Submitting transaction to Stellar…" />}
+
+      {successMessage && (
+        <div role="status" aria-live="polite">
+          {successMessage}
         </div>
+      )}
+
+      {txError && !isSubmitting && (
+        <ErrorState message={txError} onRetry={() => setTxError(null)} retryLabel="Dismiss" />
       )}
     </div>
   );

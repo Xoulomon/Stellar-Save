@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
+
 import { OverviewPanel } from '../components/panels/OverviewPanel';
+
 import type { DetailedGroup, GroupContribution, GroupCycle } from '../utils/groupApi';
+import { makeGroup } from './factories';
 
 const mockGroup: DetailedGroup = {
   id: 'g1',
@@ -28,66 +31,42 @@ const mockCycles: GroupCycle[] = [];
 describe('OverviewPanel', () => {
   it('renders group name', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('Test Group')).toBeInTheDocument();
   });
 
   it('renders description', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('A test savings group')).toBeInTheDocument();
   });
 
   it('displays member count', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('2')).toBeInTheDocument();
   });
 
   it('displays contribution frequency', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('monthly')).toBeInTheDocument();
   });
 
   it('calculates and displays progress percentage', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('50.0% Complete')).toBeInTheDocument();
   });
 
   it('displays status badge', () => {
     render(
-      <OverviewPanel
-        group={mockGroup}
-        contributions={mockContributions}
-        cycles={mockCycles}
-      />,
+      <OverviewPanel group={mockGroup} contributions={mockContributions} cycles={mockCycles} />
     );
     expect(screen.getByText('active')).toBeInTheDocument();
   });

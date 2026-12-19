@@ -1,20 +1,24 @@
+/** @type {import('ts-jest').JestConfigWithTsJest} */
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  testMatch: ['**/src/tests/**/*.test.ts'],
+  roots: ['<rootDir>/src', '<rootDir>/tests'],
+  testMatch: ['**/*.test.ts', '**/*.spec.ts'],
+  testPathIgnorePatterns: ['/node_modules/', '/dist/'],
+  moduleFileExtensions: ['ts', 'js', 'json'],
+  clearMocks: true,
   collectCoverageFrom: [
     'src/**/*.ts',
-    '!src/generated/**',
-    '!src/tests/**',
+    '!src/**/*.d.ts',
+    '!src/**/index.ts',
   ],
   coverageDirectory: 'coverage',
-  // Minimum coverage gate for the backend workspace (see docs/test-coverage.md).
-  // Conservative baseline; raise as backend test coverage grows.
+  coverageReporters: ['text', 'lcov'],
   coverageThreshold: {
     global: {
-      lines: 60,
+      branches: 60,
       functions: 60,
-      branches: 50,
+      lines: 60,
       statements: 60,
     },
     './src/auth_service.ts': {
@@ -23,10 +27,5 @@ module.exports = {
       branches: 85,
       statements: 85,
     },
-  },
-  setupFilesAfterEnv: [],
-  moduleFileExtensions: ['ts', 'js'],
-  transform: {
-    '^.+\\.ts$': 'ts-jest',
   },
 };

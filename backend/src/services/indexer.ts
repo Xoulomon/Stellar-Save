@@ -1,4 +1,8 @@
+import { withRetry } from '@stellar-save/shared-utils';
+
 import { PrismaClient } from '../generated/prisma/client';
+import { horizonRetryPolicy } from '../lib/retry_policies';
+import { logger } from '../logger';
 
 export interface IndexerOptions {
   /** How long to wait between polls when no new transactions are found (ms). Default: 5000 */
@@ -26,6 +30,18 @@ export interface TransactionPage {
   offset: number;
 }
 
+export interface HorizonTx {
+  hash: string;
+  ledger: string | number;
+  source_account?: string;
+  fee_charged?: string;
+  operation_count?: number;
+  envelope_xdr?: string | null;
+  result_xdr?: string | null;
+  paging_token: string;
+  created_at?: string;
+}
+
 export class HorizonIndexer {
   private prisma: PrismaClient;
   private horizonUrl: string;
@@ -39,19 +55,19 @@ export class HorizonIndexer {
     this.contractId = contractId;
     this.pollIntervalMs = options.pollIntervalMs ?? 5000;
     this.pageSize = options.pageSize ?? 200;
-    this.prisma = new (PrismaClient as any)();
+    this.prisma = new (PrismaClient as unknown as new () => PrismaClient)();
   }
 
   async start(): Promise<void> {
     if (this.isRunning) {
-      console.log('[HorizonIndexer] Already running');
+      logger.info('[HorizonIndexer] Already running');
       return;
     }
     this.isRunning = true;
-    console.log('[HorizonIndexer] Starting — contract:', this.contractId);
+    logger.info('[HorizonIndexer] Starting — contract:', this.contractId);
     // Run poll loop detached so callers are not blocked
-    this.runPollLoop().catch(err => {
-      console.error('[HorizonIndexer] Fatal error in poll loop:', err);
+    this.runPollLoop().catch((err) => {
+      logger.error('[HorizonIndexer] Fatal error in poll loop:', err);
       this.isRunning = false;
     });
   }
@@ -59,7 +75,7 @@ export class HorizonIndexer {
   async stop(): Promise<void> {
     this.isRunning = false;
     await this.prisma.$disconnect();
-    console.log('[HorizonIndexer] Stopped');
+    logger.info('[HorizonIndexer] Stopped');
   }
 
   /** Returns the highest ledger sequence seen in the indexed transactions table. */
@@ -72,13 +88,15 @@ export class HorizonIndexer {
   }
 
   /** Query stored transactions with optional filters. */
-  async getTransactions(options: {
-    limit?: number;
-    offset?: number;
-    sourceAccount?: string;
-    minLedger?: number;
-    maxLedger?: number;
-  } = {}): Promise<TransactionPage> {
+  async getTransactions(
+    options: {
+      limit?: number;
+      offset?: number;
+      sourceAccount?: string;
+      minLedger?: number;
+      maxLedger?: number;
+    } = {}
+  ): Promise<TransactionPage> {
     const where: Record<string, unknown> = {};
 
     if (options.sourceAccount) where.sourceAccount = options.sourceAccount;
@@ -120,11 +138,14 @@ export class HorizonIndexer {
         url.searchParams.set('order', 'asc');
         url.searchParams.set('limit', String(this.pageSize));
 
-        const res = await fetch(url.toString());
-        if (!res.ok) throw new Error(`Horizon responded ${res.status} for ${url}`);
+        const res = await withRetry(async () => {
+          const r = await fetch(url.toString());
+          if (!r.ok) throw new Error(`Horizon responded ${r.status} for ${url}`);
+          return r;
+        }, horizonRetryPolicy);
 
-        const body: any = await res.json();
-        const records: any[] = body._embedded?.records ?? [];
+        const body = (await res.json()) as { _embedded?: { records?: HorizonTx[] } };
+        const records: HorizonTx[] = body._embedded?.records ?? [];
 
         if (records.length === 0) {
           await this.delay(this.pollIntervalMs);
@@ -137,11 +158,9 @@ export class HorizonIndexer {
 
         // Advance cursor to the paging_token of the last record processed
         cursor = records[records.length - 1].paging_token;
-        console.log(
-          `[HorizonIndexer] Indexed ${records.length} tx(s), cursor now ${cursor}`
-        );
+        logger.info(`[HorizonIndexer] Indexed ${records.length} tx(s), cursor now ${cursor}`);
       } catch (err) {
-        console.error('[HorizonIndexer] Poll error:', err);
+        logger.error('[HorizonIndexer] Poll error:', err);
         await this.delay(this.pollIntervalMs * 2);
       }
     }
@@ -155,17 +174,17 @@ export class HorizonIndexer {
     });
 
     if (latest) {
-      console.log(`[HorizonIndexer] Resuming from ledger ${latest.ledgerSeq}`);
+      logger.info(`[HorizonIndexer] Resuming from ledger ${latest.ledgerSeq}`);
       return latest.pagingToken;
     }
 
     // No prior state — start from the current tip of the chain
-    console.log('[HorizonIndexer] No prior state; starting from current ledger tip');
+    logger.info('[HorizonIndexer] No prior state; starting from current ledger tip');
     return 'now';
   }
 
   /** Upsert one transaction; the unique constraint on txHash provides deduplication. */
-  private async storeTx(tx: any): Promise<void> {
+  private async storeTx(tx: HorizonTx): Promise<void> {
     try {
       await this.prisma.indexedTransaction.upsert({
         where: { txHash: tx.hash },
@@ -183,15 +202,15 @@ export class HorizonIndexer {
           createdAt: tx.created_at ? new Date(tx.created_at) : new Date(),
         },
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       // Unique-constraint violations from concurrent indexers are harmless
       if (!String(err).includes('Unique constraint')) {
-        console.error('[HorizonIndexer] Failed to store tx', tx.hash, err);
+        logger.error('[HorizonIndexer] Failed to store tx', tx.hash, err);
       }
     }
   }
 
   private delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

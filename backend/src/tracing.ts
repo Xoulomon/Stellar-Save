@@ -24,10 +24,24 @@
  *     from the frontend stays sampled across every service.
  *   - For root spans, sample a configurable ratio (default 10%).
  *   Configure with OTEL_TRACES_SAMPLER_ARG (0.0–1.0).
+ *
+ * Request correlation: `getTraceContext()` returns the active trace/span IDs so
+ * the logger can stamp every log line, and `injectTraceHeaders()` forwards the
+ * W3C `traceparent`/`tracestate` headers on outgoing RPC, Horizon and webhook
+ * calls so a single user action can be followed across services.
  */
 
-import { context, trace, SpanStatusCode, type Span } from '@opentelemetry/api';
+import {
+  context,
+  trace,
+  propagation,
+  SpanStatusCode,
+  type Span,
+  type SpanContext,
+} from '@opentelemetry/api';
+
 import { config } from './config';
+import { logger } from './logger';
 
 const SERVICE_NAME = config.tracing.serviceName;
 
@@ -48,14 +62,15 @@ export function startTracing(): void {
   started = true;
 
   try {
-    /* eslint-disable @typescript-eslint/no-var-requires */
+    // Synchronous `require()` (not a static/dynamic `import`) is deliberate here:
+    // it keeps these heavyweight OTel packages truly optional, loaded only on
+    // this call path when tracing is actually enabled, and must complete before
+    // startTracing() returns so instrumentation patching is in place before the
+    // caller's subsequent requires run (see this function's doc comment).
+    /* eslint-disable @typescript-eslint/no-require-imports */
     const { NodeSDK } = require('@opentelemetry/sdk-node');
-    const {
-      getNodeAutoInstrumentations,
-    } = require('@opentelemetry/auto-instrumentations-node');
-    const {
-      OTLPTraceExporter,
-    } = require('@opentelemetry/exporter-trace-otlp-http');
+    const { getNodeAutoInstrumentations } = require('@opentelemetry/auto-instrumentations-node');
+    const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http');
     const { resourceFromAttributes } = require('@opentelemetry/resources');
     const {
       ATTR_SERVICE_NAME,
@@ -65,7 +80,7 @@ export function startTracing(): void {
       ParentBasedSampler,
       TraceIdRatioBasedSampler,
     } = require('@opentelemetry/sdk-trace-base');
-    /* eslint-enable @typescript-eslint/no-var-requires */
+    /* eslint-enable @typescript-eslint/no-require-imports */
 
     const ratio = config.tracing.samplerArg;
     const sampler = new ParentBasedSampler({
@@ -74,13 +89,14 @@ export function startTracing(): void {
 
     // OTLP/HTTP exporter. If only a base endpoint is given, the exporter appends
     // the standard /v1/traces path automatically.
-    const endpoint = process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || config.tracing.otlpEndpoint + '/v1/traces';
+    const endpoint =
+      config.tracing.otlpTracesEndpoint || config.tracing.otlpEndpoint + '/v1/traces';
     const exporter = new OTLPTraceExporter({ url: endpoint });
 
     const sdk = new NodeSDK({
       resource: resourceFromAttributes({
         [ATTR_SERVICE_NAME]: SERVICE_NAME,
-        [ATTR_SERVICE_VERSION]: process.env.npm_package_version || '1.0.0',
+        [ATTR_SERVICE_VERSION]: config.serviceVersion,
       }),
       sampler,
       traceExporter: exporter,
@@ -93,26 +109,24 @@ export function startTracing(): void {
     });
 
     sdk.start();
-    // eslint-disable-next-line no-console
-    console.log(
+    logger.info(
       `[tracing] OpenTelemetry enabled for "${SERVICE_NAME}" ` +
-        `(sampler ratio=${ratio}, exporter=OTLP/HTTP)`,
+        `(sampler ratio=${ratio}, exporter=OTLP/HTTP)`
     );
 
     const shutdown = () =>
       sdk
         .shutdown()
-        .catch((err: unknown) => console.error('[tracing] shutdown error', err))
+        .catch((err: unknown) => logger.error('[tracing] shutdown error', err))
         .finally(() => process.exit(0));
     process.once('SIGTERM', shutdown);
     process.once('SIGINT', shutdown);
   } catch (err) {
     started = false;
     // Missing optional deps or misconfig must never crash the server.
-    // eslint-disable-next-line no-console
-    console.warn(
+    logger.warn(
       '[tracing] Failed to initialise OpenTelemetry; continuing without tracing.',
-      err instanceof Error ? err.message : err,
+      err instanceof Error ? err.message : err
     );
   }
 }
@@ -120,6 +134,30 @@ export function startTracing(): void {
 /** Tracer used for manual spans (contract calls, indexer loops, …). */
 export function getTracer() {
   return trace.getTracer(SERVICE_NAME);
+}
+
+/**
+ * Return the active trace/span IDs (if any) so callers — notably the logger —
+ * can stamp every log line with the trace context. Returns `undefined` when no
+ * span is active (tracing disabled or outside a request).
+ */
+export function getTraceContext(): { traceId: string; spanId: string } | undefined {
+  const spanContext: SpanContext | undefined = trace.getSpan(context.active())?.spanContext();
+  if (!spanContext || !spanContext.traceId) return undefined;
+  return { traceId: spanContext.traceId, spanId: spanContext.spanId };
+}
+
+/**
+ * Inject the W3C trace context (`traceparent`/`tracestate`) into an outgoing
+ * header bag. Used to propagate correlation on Soroban RPC, Horizon and webhook
+ * calls. When tracing is disabled this is a no-op and the headers are returned
+ * unchanged, so call sites stay clean.
+ */
+export function injectTraceHeaders(
+  headers: Record<string, string> = {}
+): Record<string, string> {
+  propagation.inject(context.active(), headers);
+  return headers;
 }
 
 /**
@@ -134,7 +172,7 @@ export function getTracer() {
 export async function withSpan<T>(
   name: string,
   attrs: Record<string, string | number | boolean>,
-  fn: (span: Span) => Promise<T>,
+  fn: (span: Span) => Promise<T>
 ): Promise<T> {
   const tracer = getTracer();
   return tracer.startActiveSpan(name, { attributes: attrs }, async (span) => {

@@ -1,13 +1,16 @@
 /**
  * Transaction Decoder Service for Stellar/Soroban (Issue #1102)
- * 
+ *
  * Provides human-readable transaction decoding, phishing protection,
  * and educational prompts for transaction signing.
  */
 
-import { Transaction, Networks, xdr, Operation } from '@stellar/stellar-sdk';
-import { logger } from './logger';
+import { Transaction } from '@stellar/stellar-sdk';
+
 import { config } from './config';
+import { logger } from './logger';
+
+import type { xdr } from '@stellar/stellar-sdk';
 
 export interface DecodedOperation {
   type: string;
@@ -58,7 +61,7 @@ export class TransactionDecoderService {
   decodeTransaction(transactionXdr: string): DecodedTransaction {
     try {
       const tx = new Transaction(transactionXdr, this.getNetworkPassphrase());
-      
+
       const operations = tx.operations.map((op, idx) => this.decodeOperation(op, idx));
       const overallRiskLevel = this.calculateOverallRisk(operations);
       const warnings = this.collectWarnings(tx, operations);
@@ -72,24 +75,28 @@ export class TransactionDecoderService {
         sequenceNumber: tx.sequence,
         operations,
         memo: tx.memo?.value?.toString(),
-        timeBounds: tx.timeBounds ? {
-          minTime: new Date(parseInt(tx.timeBounds.minTime) * 1000).toISOString(),
-          maxTime: new Date(parseInt(tx.timeBounds.maxTime) * 1000).toISOString(),
-        } : undefined,
+        timeBounds: tx.timeBounds
+          ? {
+              minTime: new Date(parseInt(tx.timeBounds.minTime) * 1000).toISOString(),
+              maxTime: new Date(parseInt(tx.timeBounds.maxTime) * 1000).toISOString(),
+            }
+          : undefined,
         overallRiskLevel,
         warnings,
         educationalPrompts,
       };
     } catch (error) {
       logger.error('Failed to decode transaction', { error, transactionXdr });
-      throw new Error(`Transaction decoding failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new Error(
+        `Transaction decoding failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
     }
   }
 
   /**
    * Decode a single operation
    */
-  private decodeOperation(operation: xdr.Operation, index: number): DecodedOperation {
+  private decodeOperation(operation: xdr.Operation, _index: number): DecodedOperation {
     const type = operation.body().switch().name;
     const warnings: string[] = [];
     let riskLevel: 'low' | 'medium' | 'high' = 'low';
@@ -101,7 +108,7 @@ export class TransactionDecoderService {
         const paymentOp = operation.body().paymentOp();
         const amount = paymentOp.amount().toString();
         const destination = paymentOp.destination().ed25519();
-        
+
         description = `Send ${this.stroopsToXlm(amount)} XLM to ${this.formatAddress(destination)}`;
         details.destination = this.formatAddress(destination);
         details.amount = amount;
@@ -128,7 +135,7 @@ export class TransactionDecoderService {
         const createOp = operation.body().createAccountOp();
         const destination = createOp.destination().ed25519();
         const startingBalance = createOp.startingBalance().toString();
-        
+
         description = `Create account ${this.formatAddress(destination)} with ${this.stroopsToXlm(startingBalance)} XLM`;
         details.destination = this.formatAddress(destination);
         details.startingBalance = this.stroopsToXlm(startingBalance);
@@ -139,17 +146,17 @@ export class TransactionDecoderService {
       case 'invokeHostFunction': {
         const invokeOp = operation.body().invokeHostFunctionOp();
         const hostFunction = invokeOp.hostFunction();
-        
+
         description = 'Execute smart contract function';
         details.functionType = hostFunction.switch().name;
-        
+
         // Extract contract address if available
         if (hostFunction.switch().name === 'hostFunctionTypeInvokeContract') {
           const contractAddress = invokeOp.auth();
           if (contractAddress && contractAddress.length > 0) {
             const addr = contractAddress[0].toString();
             details.contractAddress = addr;
-            
+
             if (this.isKnownContract(addr)) {
               const contract = KNOWN_CONTRACTS[addr];
               description = `Execute function on ${contract.name}`;
@@ -166,7 +173,7 @@ export class TransactionDecoderService {
       case 'changeTrust': {
         const trustOp = operation.body().changeTrustOp();
         const asset = trustOp.line();
-        
+
         description = `Modify trustline for asset`;
         details.asset = asset.switch().name;
         warnings.push('⚠️ This grants permission to hold a new asset');
@@ -184,7 +191,7 @@ export class TransactionDecoderService {
       case 'manageData': {
         const dataOp = operation.body().manageDataOp();
         const dataName = dataOp.dataName().toString();
-        
+
         description = `Manage account data: ${dataName}`;
         details.dataName = dataName;
         riskLevel = 'low';
@@ -209,7 +216,7 @@ export class TransactionDecoderService {
   /**
    * Validate transaction for unusual patterns and security issues
    */
-  validateTransaction(transactionXdr: string, expectedOrigin?: string): TransactionValidation {
+  validateTransaction(transactionXdr: string): TransactionValidation {
     const errors: string[] = [];
     const warnings: string[] = [];
     const riskFactors: string[] = [];
@@ -219,7 +226,9 @@ export class TransactionDecoderService {
 
       // Validate network
       if (decoded.networkPassphrase !== this.getNetworkPassphrase()) {
-        errors.push(`Network mismatch: expected ${this.getNetworkPassphrase()}, got ${decoded.networkPassphrase}`);
+        errors.push(
+          `Network mismatch: expected ${this.getNetworkPassphrase()}, got ${decoded.networkPassphrase}`
+        );
       }
 
       // Check time bounds
@@ -248,7 +257,9 @@ export class TransactionDecoderService {
         riskFactors,
       };
     } catch (error) {
-      errors.push(`Transaction validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      errors.push(
+        `Transaction validation failed: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
       return {
         isValid: false,
         errors,
@@ -270,8 +281,10 @@ export class TransactionDecoderService {
     }
 
     // Check if origin is localhost (for development)
-    if (config.nodeEnv === 'development' && 
-        (origin.includes('localhost') || origin.includes('127.0.0.1'))) {
+    if (
+      config.nodeEnv === 'development' &&
+      (origin.includes('localhost') || origin.includes('127.0.0.1'))
+    ) {
       return { valid: true };
     }
 
@@ -291,31 +304,31 @@ export class TransactionDecoderService {
       prompts.push(
         '🛡️ HIGH RISK: Please carefully review all transaction details before signing.',
         '🔍 Verify the recipient address matches your intended destination.',
-        '💡 Never sign transactions from untrusted websites or applications.',
+        '💡 Never sign transactions from untrusted websites or applications.'
       );
     }
 
-    if (operations.some(op => op.type === 'setOptions')) {
+    if (operations.some((op) => op.type === 'setOptions')) {
       prompts.push(
         '⚙️ This transaction modifies your account security settings.',
         '🔑 Changing signers or thresholds can affect how your account is controlled.',
-        '⚠️ Only proceed if you initiated this change.',
+        '⚠️ Only proceed if you initiated this change.'
       );
     }
 
-    if (operations.some(op => op.type === 'invokeHostFunction')) {
+    if (operations.some((op) => op.type === 'invokeHostFunction')) {
       prompts.push(
         '📜 This transaction executes a smart contract function.',
         '🔍 Verify the contract address is from a trusted source.',
-        '💡 Malicious contracts can drain your funds or compromise your account.',
+        '💡 Malicious contracts can drain your funds or compromise your account.'
       );
     }
 
-    if (operations.some(op => op.type === 'changeTrust')) {
+    if (operations.some((op) => op.type === 'changeTrust')) {
       prompts.push(
         '🤝 This transaction modifies your asset trustlines.',
         '⚠️ Only trust assets from verified issuers.',
-        '💡 Fraudulent assets can be used in phishing attacks.',
+        '💡 Fraudulent assets can be used in phishing attacks.'
       );
     }
 
@@ -324,7 +337,7 @@ export class TransactionDecoderService {
       prompts.push(
         '✅ Always verify transaction details before signing.',
         '🔍 Check the recipient address and amounts carefully.',
-        '🛡️ Only sign transactions you initiated.',
+        '🛡️ Only sign transactions you initiated.'
       );
     }
 
@@ -332,8 +345,8 @@ export class TransactionDecoderService {
   }
 
   private calculateOverallRisk(operations: DecodedOperation[]): 'low' | 'medium' | 'high' {
-    const hasHigh = operations.some(op => op.riskLevel === 'high');
-    const hasMedium = operations.some(op => op.riskLevel === 'medium');
+    const hasHigh = operations.some((op) => op.riskLevel === 'high');
+    const hasMedium = operations.some((op) => op.riskLevel === 'medium');
 
     if (hasHigh) return 'high';
     if (hasMedium) return 'medium';
@@ -350,7 +363,8 @@ export class TransactionDecoderService {
 
     // Check fee
     const feeNum = parseInt(tx.fee);
-    if (feeNum > 100000) { // 0.01 XLM
+    if (feeNum > 100000) {
+      // 0.01 XLM
       warnings.push(`⚠️ Unusually high fee: ${this.stroopsToXlm(tx.fee)} XLM`);
     }
 
@@ -381,8 +395,7 @@ export class TransactionDecoderService {
   }
 
   private getAllowedOrigins(): string[] {
-    const corsOrigins = process.env.CORS_ALLOWED_ORIGINS || '';
-    return corsOrigins.split(',').map(o => o.trim()).filter(Boolean);
+    return [...config.cors.allowedOrigins];
   }
 }
 

@@ -1,14 +1,22 @@
 declare module 'jest-axe' {
-  import { ReactElement } from 'react';
+  import type { ReactElement } from 'react';
 
   interface AxeNode {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    [key: string]: any;
+    html?: string;
+    target?: string[];
+    failureSummary?: string;
+    [key: string]: unknown;
   }
 
   interface AxeResult {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    [key: string]: any;
+    id?: string;
+    impact?: string;
+    tags?: string[];
+    description?: string;
+    help?: string;
+    helpUrl?: string;
+    nodes?: AxeNode[];
+    [key: string]: unknown;
   }
 
   export interface AxeResults {
@@ -29,15 +37,9 @@ declare module 'jest-axe' {
   export function axe(element: Element | ReactElement): Promise<AxeResults>;
 
   export const toHaveNoViolations: {
-    toHaveNoViolations(this: { currentTestName?: string }, results: AxeResults): { pass: boolean; message(): string };
+    toHaveNoViolations(
+      this: { currentTestName?: string },
+      results: AxeResults
+    ): { pass: boolean; message(): string };
   };
-}
-
-declare module 'vitest' {
-  interface Assertion {
-    toHaveNoViolations(): void;
-  }
-  interface AsymmetricMatchersContaining {
-    toHaveNoViolations(): void;
-  }
 }

@@ -12,7 +12,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { useCancellableRequest } from './useCancellableRequest';
 import { EventService } from '../lib/EventService';
+
+
 import type { AppEvent, EventType } from '../types/events';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -109,9 +113,7 @@ function matchesFilter(event: AppEvent, filter: ActivityFeedFilter): boolean {
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-export function useActivityFeed(
-  options: UseActivityFeedOptions = {},
-): UseActivityFeedReturn {
+export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivityFeedReturn {
   const { pageSize = 20, liveUpdates = true } = options;
 
   const [items, setItems] = useState<ActivityItem[]>([]);
@@ -119,16 +121,13 @@ export function useActivityFeed(
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeFilter, setActiveFilterState] = useState<ActivityFeedFilter>(
-    options.filter ?? {},
-  );
+  const [activeFilter, setActiveFilterState] = useState<ActivityFeedFilter>(options.filter ?? {});
 
   // Cursor for the next "load more" page
   const nextCursorRef = useRef<string | null>(null);
   // Track seen IDs to deduplicate live events
   const seenIdsRef = useRef<Set<string>>(new Set());
-  // Abort stale fetches
-  const fetchIdRef = useRef(0);
+  const { begin } = useCancellableRequest();
 
   const service = EventService.getInstance();
 
@@ -136,7 +135,7 @@ export function useActivityFeed(
 
   const load = useCallback(
     async (filter: ActivityFeedFilter, bust = false) => {
-      const fetchId = ++fetchIdRef.current;
+      const request = begin('load');
 
       setIsLoading(true);
       setError(null);
@@ -153,7 +152,7 @@ export function useActivityFeed(
           limit: pageSize,
         });
 
-        if (fetchId !== fetchIdRef.current) return;
+        if (!request.isActive()) return;
 
         const newItems = result.events
           .filter((e) => matchesFilter(e, filter))
@@ -169,21 +168,21 @@ export function useActivityFeed(
         setItems(newItems);
         setHasMore(result.hasMore);
       } catch (err) {
-        if (fetchId !== fetchIdRef.current) return;
-        setError(
-          err instanceof Error ? err.message : 'Failed to load activity feed.',
-        );
+        if (!request.isActive()) return;
+        setError(err instanceof Error ? err.message : 'Failed to load activity feed.');
       } finally {
-        if (fetchId === fetchIdRef.current) setIsLoading(false);
+        if (request.isActive()) setIsLoading(false);
       }
     },
-    [service, pageSize],
+    [begin, service, pageSize]
   );
 
   // ── Load more (infinite scroll) ────────────────────────────────────────────
 
   const loadMore = useCallback(async () => {
     if (isLoadingMore || !hasMore) return;
+
+    const request = begin('loadMore');
 
     setIsLoadingMore(true);
     setError(null);
@@ -196,6 +195,8 @@ export function useActivityFeed(
         limit: pageSize,
       });
 
+      if (!request.isActive()) return;
+
       const newItems = result.events
         .filter((e) => matchesFilter(e, activeFilter))
         .map(toActivityItem)
@@ -207,18 +208,15 @@ export function useActivityFeed(
         .sort((a, b) => b.timestampMs - a.timestampMs);
 
       nextCursorRef.current = result.nextCursor;
-      setItems((prev) =>
-        [...prev, ...newItems].sort((a, b) => b.timestampMs - a.timestampMs),
-      );
+      setItems((prev) => [...prev, ...newItems].sort((a, b) => b.timestampMs - a.timestampMs));
       setHasMore(result.hasMore);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to load more activity.',
-      );
+      if (!request.isActive()) return;
+      setError(err instanceof Error ? err.message : 'Failed to load more activity.');
     } finally {
-      setIsLoadingMore(false);
+      if (request.isActive()) setIsLoadingMore(false);
     }
-  }, [isLoadingMore, hasMore, service, activeFilter, pageSize]);
+  }, [begin, isLoadingMore, hasMore, service, activeFilter, pageSize]);
 
   // ── Live subscription ──────────────────────────────────────────────────────
 

@@ -1,7 +1,7 @@
-use soroban_sdk::{Address, Env, Symbol};
+use soroban_sdk::{Address, Env};
 
 use crate::{
-    error::StellarSaveError,
+    errors::ContractError as StellarSaveError,
     events::EventEmitter,
     group::{Group, GroupStatus, TokenConfig},
     storage::StorageKeyBuilder,
@@ -25,6 +25,18 @@ use crate::{
 ///
 /// # Errors
 /// * `GroupNotFound` - Source group does not exist
+///
+/// # Clone audit (issue #1716)
+///
+/// No whole-struct clones happen here:
+/// - `src: Group` is loaded once and only its scalar fields are copied.
+/// - `token_config` is moved into `new_token_config` when no override is given.
+/// - `caller` is cloned twice (for `Group::new` and `emit_group_cloned`) and
+///   moved into the final `GroupCreated` publish. `Address` clones are host
+///   handle copies, not deep copies.
+///
+/// Storage I/O: 2 reads (source group, token config), 1 read + 1 write for the
+/// ID counter, and 3 writes (new group, status, token config).
 pub fn clone_group(
     env: &Env,
     caller: Address,
@@ -58,11 +70,15 @@ pub fn clone_group(
     env.storage().persistent().set(&id_key, &new_id);
 
     // Apply overrides
-    let contribution_amount = overrides.contribution_amount.unwrap_or(src.contribution_amount);
+    let contribution_amount = overrides
+        .contribution_amount
+        .unwrap_or(src.contribution_amount);
     let cycle_duration = overrides.cycle_duration.unwrap_or(src.cycle_duration);
     let max_members = overrides.max_members.unwrap_or(src.max_members);
     let min_members = overrides.min_members.unwrap_or(src.min_members);
-    let grace_period_seconds = overrides.grace_period_seconds.unwrap_or(src.grace_period_seconds);
+    let grace_period_seconds = overrides
+        .grace_period_seconds
+        .unwrap_or(src.grace_period_seconds);
 
     let now = env.ledger().timestamp();
     let new_group = Group::new(
@@ -83,9 +99,10 @@ pub fn clone_group(
         .set(&StorageKeyBuilder::group_data(new_id), &new_group);
 
     // Persist status as Pending
-    env.storage()
-        .persistent()
-        .set(&StorageKeyBuilder::group_status(new_id), &GroupStatus::Pending);
+    env.storage().persistent().set(
+        &StorageKeyBuilder::group_status(new_id),
+        &GroupStatus::Pending,
+    );
 
     // Copy token config (use override token if provided, else copy source)
     let new_token_config = match overrides.token_address {
@@ -95,17 +112,23 @@ pub fn clone_group(
         },
         None => token_config,
     };
-    env.storage()
-        .persistent()
-        .set(&StorageKeyBuilder::group_token_config(new_id), &new_token_config);
+    env.storage().persistent().set(
+        &StorageKeyBuilder::group_token_config(new_id),
+        &new_token_config,
+    );
 
     // Emit GroupCloned event
     EventEmitter::emit_group_cloned(env, group_id, new_id, caller.clone(), now);
 
     // Also emit GroupCreated so existing listeners pick it up
-    env.events().publish(
-        (Symbol::new(env, "GroupCreated"), caller),
-        (new_id, new_token_config.token_address),
+    EventEmitter::emit_group_created(
+        env,
+        new_id,
+        caller,
+        contribution_amount,
+        cycle_duration,
+        max_members,
+        now,
     );
 
     Ok(new_id)
@@ -156,18 +179,20 @@ mod tests {
         env.storage()
             .persistent()
             .set(&StorageKeyBuilder::group_data(group_id), &group);
-        env.storage()
-            .persistent()
-            .set(&StorageKeyBuilder::group_status(group_id), &GroupStatus::Pending);
+        env.storage().persistent().set(
+            &StorageKeyBuilder::group_status(group_id),
+            &GroupStatus::Pending,
+        );
 
         let token = Address::generate(env);
         let token_config = TokenConfig {
             token_address: token,
             token_decimals: 7,
         };
-        env.storage()
-            .persistent()
-            .set(&StorageKeyBuilder::group_token_config(group_id), &token_config);
+        env.storage().persistent().set(
+            &StorageKeyBuilder::group_token_config(group_id),
+            &token_config,
+        );
 
         // Set ID counter so next ID = 2
         env.storage()
@@ -262,7 +287,8 @@ mod tests {
         let new_creator = Address::generate(&env);
         let src_id = setup_source_group(&env, &original_creator);
 
-        let new_id = clone_group(&env, new_creator.clone(), src_id, CloneOverrides::none()).unwrap();
+        let new_id =
+            clone_group(&env, new_creator.clone(), src_id, CloneOverrides::none()).unwrap();
 
         let new_group: Group = env
             .storage()
@@ -372,5 +398,55 @@ mod tests {
             .unwrap();
 
         assert_eq!(src_before, src_after);
+    }
+
+    // ── Clone audit regression tests (issue #1716) ───────────────────────────
+
+    /// Cloning succeeds and leaves the source group in storage.
+    #[test]
+    fn test_clone_group_preserves_source() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let creator = Address::generate(&env);
+        let src_id = setup_source_group(&env, &creator);
+
+        let new_id = clone_group(&env, creator, src_id, CloneOverrides::none())
+            .expect("clone_group must succeed");
+
+        // Sanity-check: a new group was created
+        assert!(new_id > src_id);
+
+        // Verify source group data is still in storage (no unintended mutations)
+        assert!(env
+            .storage()
+            .persistent()
+            .has(&StorageKeyBuilder::group_data(src_id)));
+    }
+
+    /// Cloning repeatedly from the same source should not accumulate state on
+    /// the source group — each clone is independent.
+    #[test]
+    fn test_repeated_clones_no_state_accumulation() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let creator = Address::generate(&env);
+        let src_id = setup_source_group(&env, &creator);
+
+        let id_1 = clone_group(&env, creator.clone(), src_id, CloneOverrides::none()).unwrap();
+        let id_2 = clone_group(&env, creator.clone(), src_id, CloneOverrides::none()).unwrap();
+        let id_3 = clone_group(&env, creator.clone(), src_id, CloneOverrides::none()).unwrap();
+
+        // IDs must be monotonically increasing
+        assert!(id_1 < id_2);
+        assert!(id_2 < id_3);
+
+        // Source group must be unchanged throughout
+        let src: Group = env
+            .storage()
+            .persistent()
+            .get(&StorageKeyBuilder::group_data(src_id))
+            .unwrap();
+        // member_count stays 0 on source — clones start fresh
+        assert_eq!(src.member_count, 0);
     }
 }

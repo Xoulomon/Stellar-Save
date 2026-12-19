@@ -1,3 +1,7 @@
+# codecov.yml — Codecov project configuration read by the coverage.yml CI workflow.
+# Sets per-workspace coverage gates (project status) and PR patch thresholds.
+# Acts as a required merge gate: PRs that drop below target % are blocked.
+
 coverage:
   precision: 2
   round: down
@@ -19,15 +23,22 @@ coverage:
           - frontend
         if_not_found: success
         if_ci_failed: error
+      shared-utils:
+        target: 90%
+        threshold: 1%
+        flags:
+          - shared-utils
+        if_not_found: success
+        if_ci_failed: error
       contracts:
-        target: 85%
+        target: 90%
         threshold: 1%
         flags:
           - contracts
         if_not_found: success
         if_ci_failed: error
       backend:
-        target: 60%
+        target: 85%
         threshold: 1%
         flags:
           - backend
@@ -42,7 +53,7 @@ coverage:
         if_not_found: success
         if_ci_failed: error
       backend:
-        target: 60%
+        target: 85%
         threshold: 5%
         flags:
           - backend
@@ -53,6 +64,11 @@ coverage:
     frontend:
       paths:
         - frontend/src/
+      carryforward: false
+
+    shared-utils:
+      paths:
+        - packages/shared-utils/src/
       carryforward: false
 
     contracts:

@@ -1,9 +1,20 @@
-import { PrismaClient } from '@prisma/client';
+import { eventDataType, eventDataAmount, aggregateGroupMetricsForDate } from './analytics_service';
+import { logger } from './logger';
 import * as redis from './redis';
+
+import type { PrismaClient } from './generated/prisma/client';
+
+interface AnalyticsEventRow {
+  userId: string | null;
+  groupId: string | null;
+  eventType: string;
+  eventData: unknown;
+  createdAt: Date;
+}
 
 export class AnalyticsAggregator {
   private prisma: PrismaClient;
-  private aggregationInterval: NodeJS.Timer | null = null;
+  private aggregationInterval: ReturnType<typeof setInterval> | null = null;
   private aggregationIntervalMs = 24 * 60 * 60 * 1000; // 24 hours by default
 
   constructor(prisma: PrismaClient, intervalMs?: number) {
@@ -18,7 +29,7 @@ export class AnalyticsAggregator {
    */
   start(): void {
     if (this.aggregationInterval) {
-      console.warn('Aggregation job already running');
+      logger.warn('Aggregation job already running');
       return;
     }
 
@@ -30,9 +41,7 @@ export class AnalyticsAggregator {
       this.runAggregation();
     }, this.aggregationIntervalMs);
 
-    console.log(
-      `Analytics aggregation job started (interval: ${this.aggregationIntervalMs}ms)`
-    );
+    logger.info(`Analytics aggregation job started (interval: ${this.aggregationIntervalMs}ms)`);
   }
 
   /**
@@ -42,7 +51,7 @@ export class AnalyticsAggregator {
     if (this.aggregationInterval) {
       clearInterval(this.aggregationInterval);
       this.aggregationInterval = null;
-      console.log('Analytics aggregation job stopped');
+      logger.info('Analytics aggregation job stopped');
     }
   }
 
@@ -51,7 +60,7 @@ export class AnalyticsAggregator {
    */
   async runAggregation(): Promise<void> {
     try {
-      console.log('Starting analytics aggregation...');
+      logger.info('Starting analytics aggregation...');
 
       const startTime = Date.now();
 
@@ -65,7 +74,7 @@ export class AnalyticsAggregator {
       await this.aggregateGroupMetrics(yesterday);
 
       const duration = Date.now() - startTime;
-      console.log(`Analytics aggregation completed in ${duration}ms`);
+      logger.info(`Analytics aggregation completed in ${duration}ms`);
 
       // Clear related caches
       await redis.delPattern('platform_stats:*');
@@ -73,7 +82,7 @@ export class AnalyticsAggregator {
       await redis.delPattern('user_stats:*');
       await redis.delPattern('group_stats:*');
     } catch (error) {
-      console.error('Error running analytics aggregation:', error);
+      logger.error('Error running analytics aggregation:', error);
     }
   }
 
@@ -86,14 +95,14 @@ export class AnalyticsAggregator {
       nextDay.setDate(nextDay.getDate() + 1);
 
       // Get events for the day
-      const events = await this.prisma.analyticsEvent.findMany({
+      const events = (await this.prisma.analyticsEvent.findMany({
         where: {
           createdAt: {
             gte: date,
             lt: nextDay,
           },
         },
-      });
+      })) as AnalyticsEventRow[];
 
       // Count unique users and groups
       const uniqueUsers = new Set(events.map((e) => e.userId).filter(Boolean));
@@ -101,42 +110,37 @@ export class AnalyticsAggregator {
 
       // Count events by type
       const contributions = events.filter(
-        (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
+        (e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'contribution'
       ).length;
       const payouts = events.filter(
-        (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'payout'
+        (e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'payout'
       ).length;
 
       // Calculate totals from transactions
       const contributionTotal = events
         .filter(
-          (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
+          (e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'contribution'
         )
-        .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
+        .reduce((sum, e) => sum + eventDataAmount(e.eventData), 0);
 
       const payoutTotal = events
-        .filter((e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'payout')
-        .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
+        .filter((e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'payout')
+        .reduce((sum, e) => sum + eventDataAmount(e.eventData), 0);
 
       // Calculate success rate (groups that completed payouts)
-      const completedGroups = events.filter(
-        (e) => e.eventType === 'group_completed'
-      ).length;
-      const createdGroups = events.filter(
-        (e) => e.eventType === 'group_created'
-      ).length;
-      const successRate =
-        createdGroups > 0 ? (completedGroups / createdGroups) * 100 : 0;
+      const completedGroups = events.filter((e) => e.eventType === 'group_completed').length;
+      const createdGroups = events.filter((e) => e.eventType === 'group_created').length;
+      const successRate = createdGroups > 0 ? (completedGroups / createdGroups) * 100 : 0;
 
       // Check if metrics already exist for this date
-      const existingMetrics = await this.prisma.platformMetrics.findFirst({
+      const existingMetrics = (await this.prisma.platformMetrics.findFirst({
         where: {
           date: {
             gte: date,
             lt: nextDay,
           },
         },
-      });
+      })) as AnalyticsEventRow[];
 
       // Upsert metrics
       if (existingMetrics) {
@@ -144,19 +148,18 @@ export class AnalyticsAggregator {
           where: { id: existingMetrics.id },
           data: {
             totalUsers: uniqueUsers.size,
-            activeUsers: events.filter((e) => e.eventType === 'page_view').length > 0 ? uniqueUsers.size : 0,
+            activeUsers:
+              events.filter((e) => e.eventType === 'page_view').length > 0 ? uniqueUsers.size : 0,
             totalGroups: uniqueGroups.size,
-            activeGroups: events.filter((e) => e.eventType === 'group_activity').length > 0
-              ? uniqueGroups.size
-              : 0,
+            activeGroups:
+              events.filter((e) => e.eventType === 'group_activity').length > 0
+                ? uniqueGroups.size
+                : 0,
             totalContributions: contributions,
             totalContributionAmount: contributionTotal,
             totalPayouts: payouts,
             totalPayoutAmount: payoutTotal,
-            averageGroupSize:
-              uniqueGroups.size > 0
-                ? uniqueUsers.size / uniqueGroups.size
-                : 0,
+            averageGroupSize: uniqueGroups.size > 0 ? uniqueUsers.size / uniqueGroups.size : 0,
             successRate,
             totalTransactions: contributions + payouts,
             uniqueWallets: uniqueUsers.size,
@@ -168,19 +171,18 @@ export class AnalyticsAggregator {
           data: {
             date,
             totalUsers: uniqueUsers.size,
-            activeUsers: events.filter((e) => e.eventType === 'page_view').length > 0 ? uniqueUsers.size : 0,
+            activeUsers:
+              events.filter((e) => e.eventType === 'page_view').length > 0 ? uniqueUsers.size : 0,
             totalGroups: uniqueGroups.size,
-            activeGroups: events.filter((e) => e.eventType === 'group_activity').length > 0
-              ? uniqueGroups.size
-              : 0,
+            activeGroups:
+              events.filter((e) => e.eventType === 'group_activity').length > 0
+                ? uniqueGroups.size
+                : 0,
             totalContributions: contributions,
             totalContributionAmount: contributionTotal,
             totalPayouts: payouts,
             totalPayoutAmount: payoutTotal,
-            averageGroupSize:
-              uniqueGroups.size > 0
-                ? uniqueUsers.size / uniqueGroups.size
-                : 0,
+            averageGroupSize: uniqueGroups.size > 0 ? uniqueUsers.size / uniqueGroups.size : 0,
             successRate,
             totalTransactions: contributions + payouts,
             uniqueWallets: uniqueUsers.size,
@@ -188,9 +190,9 @@ export class AnalyticsAggregator {
         });
       }
 
-      console.log(`Platform metrics aggregated for ${date.toISOString().split('T')[0]}`);
+      logger.info(`Platform metrics aggregated for ${date.toISOString().split('T')[0]}`);
     } catch (error) {
-      console.error('Error aggregating platform metrics:', error);
+      logger.error('Error aggregating platform metrics:', error);
     }
   }
 
@@ -203,7 +205,7 @@ export class AnalyticsAggregator {
       nextDay.setDate(nextDay.getDate() + 1);
 
       // Get all events for the day
-      const events = await this.prisma.analyticsEvent.findMany({
+      const events = (await this.prisma.analyticsEvent.findMany({
         where: {
           userId: { not: null },
           createdAt: {
@@ -211,10 +213,10 @@ export class AnalyticsAggregator {
             lt: nextDay,
           },
         },
-      });
+      })) as AnalyticsEventRow[];
 
       // Group events by userId
-      const userEvents = new Map<string, any[]>();
+      const userEvents = new Map<string, typeof events>();
       events.forEach((event) => {
         if (event.userId) {
           if (!userEvents.has(event.userId)) {
@@ -232,23 +234,19 @@ export class AnalyticsAggregator {
           (e) => e.eventType === 'group_completed'
         ).length;
         const contributions = userEventList.filter(
-          (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
+          (e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'contribution'
         ).length;
         const contributionAmount = userEventList
           .filter(
-            (e) =>
-              e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
+            (e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'contribution'
           )
-          .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
+          .reduce((sum, e) => sum + eventDataAmount(e.eventData), 0);
 
         const payoutsReceived = userEventList
-          .filter(
-            (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'payout'
-          )
-          .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
+          .filter((e) => e.eventType === 'transaction' && eventDataType(e.eventData) === 'payout')
+          .reduce((sum, e) => sum + eventDataAmount(e.eventData), 0);
 
-        const sessions = new Set(userEventList.map((e) => e.sessionId).filter(Boolean))
-          .size;
+        const sessions = new Set(userEventList.map((e) => e.sessionId).filter(Boolean)).size;
         const pageViews = userEventList.filter((e) => e.eventType === 'page_view').length;
         const interactions = userEventList.length;
 
@@ -298,120 +296,25 @@ export class AnalyticsAggregator {
         }
       }
 
-      console.log(`User metrics aggregated for ${userEvents.size} users on ${date.toISOString().split('T')[0]}`);
+      logger.info(
+        `User metrics aggregated for ${userEvents.size} users on ${date.toISOString().split('T')[0]}`
+      );
     } catch (error) {
-      console.error('Error aggregating user metrics:', error);
+      logger.error('Error aggregating user metrics:', error);
     }
   }
 
   /**
-   * Aggregate group-specific metrics
+   * Aggregate group-specific metrics.
+   *
+   * Delegates to the canonical implementation in `analytics_service` so the
+   * aggregation logic lives in exactly one place.
    */
   private async aggregateGroupMetrics(date: Date): Promise<void> {
     try {
-      const nextDay = new Date(date);
-      nextDay.setDate(nextDay.getDate() + 1);
-
-      // Get all events for the day
-      const events = await this.prisma.analyticsEvent.findMany({
-        where: {
-          groupId: { not: null },
-          createdAt: {
-            gte: date,
-            lt: nextDay,
-          },
-        },
-      });
-
-      // Group events by groupId
-      const groupEvents = new Map<string, any[]>();
-      events.forEach((event) => {
-        if (event.groupId) {
-          if (!groupEvents.has(event.groupId)) {
-            groupEvents.set(event.groupId, []);
-          }
-          groupEvents.get(event.groupId)!.push(event);
-        }
-      });
-
-      // Aggregate for each group
-      for (const [groupId, groupEventList] of groupEvents.entries()) {
-        const members = new Set(groupEventList.map((e) => e.userId).filter(Boolean)).size;
-        const contributions = groupEventList.filter(
-          (e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
-        ).length;
-        const contributionAmount = groupEventList
-          .filter(
-            (e) =>
-              e.eventType === 'transaction' && (e.eventData as any)?.type === 'contribution'
-          )
-          .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
-
-        const payoutsDistributed = groupEventList
-          .filter((e) => e.eventType === 'transaction' && (e.eventData as any)?.type === 'payout')
-          .reduce((sum, e) => sum + ((e.eventData as any)?.amount || 0), 0);
-
-        const completed = groupEventList.filter(
-          (e) => e.eventType === 'group_completed'
-        ).length;
-
-        const successRate = completed > 0 ? 100 : 0;
-        const avgContribution =
-          contributions > 0 ? contributionAmount / contributions : 0;
-        const newMembers = groupEventList.filter(
-          (e) => e.eventType === 'member_joined'
-        ).length;
-        const churn = groupEventList.filter(
-          (e) => e.eventType === 'member_left'
-        ).length;
-
-        // Upsert group metrics
-        const existingMetrics = await this.prisma.groupMetrics.findFirst({
-          where: {
-            groupId,
-            date: {
-              gte: date,
-              lt: nextDay,
-            },
-          },
-        });
-
-        if (existingMetrics) {
-          await this.prisma.groupMetrics.update({
-            where: { id: existingMetrics.id },
-            data: {
-              memberCount: members,
-              totalContributions: contributions,
-              totalContributionAmount: contributionAmount,
-              totalPayoutsDistributed: payoutsDistributed,
-              successRate,
-              averageContributionSize: avgContribution,
-              newMembersCount: newMembers,
-              churnCount: churn,
-              updatedAt: new Date(),
-            },
-          });
-        } else {
-          await this.prisma.groupMetrics.create({
-            data: {
-              groupId,
-              date,
-              memberCount: members,
-              totalContributions: contributions,
-              totalContributionAmount: contributionAmount,
-              totalPayoutsDistributed: payoutsDistributed,
-              successRate,
-              averageContributionSize: avgContribution,
-              newMembersCount: newMembers,
-              churnCount: churn,
-            },
-          });
-        }
-      }
-
-      console.log(`Group metrics aggregated for ${groupEvents.size} groups on ${date.toISOString().split('T')[0]}`);
+      await aggregateGroupMetricsForDate(this.prisma, date);
     } catch (error) {
-      console.error('Error aggregating group metrics:', error);
+      logger.error('Error aggregating group metrics:', error);
     }
   }
 }

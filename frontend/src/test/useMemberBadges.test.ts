@@ -1,26 +1,35 @@
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+
 import { useMemberBadges } from '../hooks/useMemberBadges';
+
+import { createQueryWrapper } from './createQueryWrapper';
 
 describe('useMemberBadges', () => {
   it('returns empty badges array when address is undefined', () => {
-    const { result } = renderHook(() => useMemberBadges(undefined));
-    
+    const { result } = renderHook(() => useMemberBadges(undefined), {
+      wrapper: createQueryWrapper(),
+    });
+
     expect(result.current.badges).toEqual([]);
     expect(result.current.isLoading).toBe(false);
     expect(result.current.error).toBe(null);
   });
 
   it('returns loading state initially when address is provided', () => {
-    const { result } = renderHook(() => useMemberBadges('GABCD...'));
-    
+    const { result } = renderHook(() => useMemberBadges('GABCD...'), {
+      wrapper: createQueryWrapper(),
+    });
+
     expect(result.current.isLoading).toBe(true);
     expect(result.current.badges).toEqual([]);
   });
 
   it('fetches and returns badges for a valid address', async () => {
-    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'));
-    
+    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'), {
+      wrapper: createQueryWrapper(),
+    });
+
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
@@ -30,8 +39,10 @@ describe('useMemberBadges', () => {
   });
 
   it('each badge has required fields', async () => {
-    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'));
-    
+    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'), {
+      wrapper: createQueryWrapper(),
+    });
+
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
@@ -48,8 +59,10 @@ describe('useMemberBadges', () => {
   });
 
   it('earnedAt timestamps are valid numbers', async () => {
-    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'));
-    
+    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'), {
+      wrapper: createQueryWrapper(),
+    });
+
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
@@ -61,16 +74,20 @@ describe('useMemberBadges', () => {
   });
 
   it('refetch function triggers a re-fetch', async () => {
-    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'));
-    
+    const { result } = renderHook(() => useMemberBadges('GABCDEFG...'), {
+      wrapper: createQueryWrapper(),
+    });
+
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
 
     const firstBadgeCount = result.current.badges.length;
 
-    result.current.refetch();
-    
+    act(() => {
+      result.current.refetch();
+    });
+
     expect(result.current.isLoading).toBe(true);
 
     await waitFor(() => {
@@ -82,11 +99,11 @@ describe('useMemberBadges', () => {
   });
 
   it('clears badges when address changes to undefined', async () => {
-    const { result, rerender } = renderHook(
-      ({ address }) => useMemberBadges(address),
-      { initialProps: { address: 'GABCDEFG...' as string | undefined } }
-    );
-    
+    const { result, rerender } = renderHook(({ address }) => useMemberBadges(address), {
+      initialProps: { address: 'GABCDEFG...' as string | undefined },
+      wrapper: createQueryWrapper(),
+    });
+
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });

@@ -1,9 +1,11 @@
-import Redis from 'ioredis';
-import { Request, Response, NextFunction } from 'express';
-import { logger } from './logger';
 import { Counter } from 'prom-client';
+
+import { logger } from './logger';
 import { registry } from './metrics';
 import redisClient from './redis';
+
+import type { Request, Response, NextFunction } from 'express';
+import type Redis from 'ioredis';
 
 export interface RateLimitWindow {
   windowMs: number;
@@ -52,7 +54,7 @@ const rateLimitWarnings = new Counter({
   registers: [registry],
 });
 
-let TIERS: Record<string, TierConfig> = {
+const TIERS: Record<string, TierConfig> = {
   free: {
     windows: [
       { windowMs: 60_000, max: 30, label: '1m' },
@@ -74,7 +76,7 @@ let TIERS: Record<string, TierConfig> = {
   admin: { windows: [] },
 };
 
-let ENDPOINT_COSTS: Record<string, EndpointCost> = {};
+const ENDPOINT_COSTS: Record<string, EndpointCost> = {};
 const DEFAULT_COST: EndpointCost = { cost: 1, category: 'read' };
 
 export function setEndpointCost(path: string, cost: number, category: string = 'read'): void {
@@ -126,7 +128,7 @@ let scriptSha: string | null = null;
 async function evalScript(
   redis: Redis,
   key: string,
-  args: string[],
+  args: string[]
 ): Promise<[number, number, number]> {
   if (scriptSha) {
     try {
@@ -148,7 +150,7 @@ async function checkWindow(
   windowMs: number,
   max: number,
   cost: number,
-  memberId: string,
+  memberId: string
 ): Promise<WindowResult> {
   const [allowed, remaining, resetAt] = await evalScript(redis, key, [
     String(now),
@@ -168,8 +170,15 @@ async function checkWindow(
   };
 }
 
+interface RateLimitedRequest extends Request {
+  adminId?: string;
+  apiKey?: { tier?: string; userId?: string };
+  user?: { tier?: string; id?: string };
+  userId?: string;
+}
+
 function extractTier(req: Request): string {
-  const r = req as any;
+  const r = req as RateLimitedRequest;
   if (r.adminId) return 'admin';
   if (r.apiKey?.tier && TIERS[r.apiKey.tier]) return r.apiKey.tier;
   if (r.user?.tier && TIERS[r.user.tier]) return r.user.tier;
@@ -178,7 +187,7 @@ function extractTier(req: Request): string {
 }
 
 function extractUserId(req: Request): string | undefined {
-  const r = req as any;
+  const r = req as RateLimitedRequest;
   return r.userId || r.adminId || r.user?.id || r.apiKey?.userId || undefined;
 }
 
@@ -201,7 +210,10 @@ function matchEndpointCost(path: string): EndpointCost {
     let match = true;
     for (let i = 0; i < patParts.length; i++) {
       if (patParts[i].startsWith(':')) continue;
-      if (patParts[i] !== pathParts[i]) { match = false; break; }
+      if (patParts[i] !== pathParts[i]) {
+        match = false;
+        break;
+      }
     }
     if (match) return cost;
   }
@@ -210,7 +222,7 @@ function matchEndpointCost(path: string): EndpointCost {
 }
 
 export function createTieredRateLimiter(opts: { redis?: Redis } = {}) {
-  const redis = opts.redis || (redisClient as any as Redis);
+  const redis = opts.redis || (redisClient as unknown as Redis);
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const now = Date.now();
@@ -235,7 +247,15 @@ export function createTieredRateLimiter(opts: { redis?: Redis } = {}) {
 
     for (const window of config.windows) {
       const key = `ratelimit:${scope}:${identifier}:${tier}:${window.windowMs}`;
-      const result = await checkWindow(redis, key, now, window.windowMs, window.max, endpointCost.cost, memberId);
+      const result = await checkWindow(
+        redis,
+        key,
+        now,
+        window.windowMs,
+        window.max,
+        endpointCost.cost,
+        memberId
+      );
       results.push({ result, window });
     }
 
@@ -261,17 +281,17 @@ export function createTieredRateLimiter(opts: { redis?: Redis } = {}) {
     res.setHeader('X-RateLimit-Tier', tier);
     res.setHeader('X-RateLimit-Cost', String(endpointCost.cost));
 
-    const usagePct = results.map(r => 1 - r.result.remaining / r.result.limit);
+    const usagePct = results.map((r) => 1 - r.result.remaining / r.result.limit);
     const maxUsage = Math.max(...usagePct);
 
     if (maxUsage >= 0.95) {
       res.setHeader('X-RateLimit-Warning', 'critical');
       rateLimitWarnings.inc({ tier, scope, level: 'critical' });
       logger.warn('Rate limit critical', { tier, scope, identifier, usage: maxUsage, path });
-    } else if (maxUsage >= 0.90) {
+    } else if (maxUsage >= 0.9) {
       res.setHeader('X-RateLimit-Warning', 'severe');
       rateLimitWarnings.inc({ tier, scope, level: 'severe' });
-    } else if (maxUsage >= 0.80) {
+    } else if (maxUsage >= 0.8) {
       res.setHeader('X-RateLimit-Warning', 'warning');
       rateLimitWarnings.inc({ tier, scope, level: 'warning' });
     }
@@ -284,11 +304,13 @@ export function createTieredRateLimiter(opts: { redis?: Redis } = {}) {
         message: `Rate limit exceeded. Retry after ${strictest.retryAfter} seconds.`,
         retryAfter: strictest.retryAfter,
         tier,
-        limits: config.windows.map(w => ({
+        limits: config.windows.map((w) => ({
           window: w.label,
           limit: w.max,
-          remaining: results.find(r => r.window.label === w.label)!.result.remaining,
-          resetAt: Math.ceil(results.find(r => r.window.label === w.label)!.result.resetAt / 1000),
+          remaining: results.find((r) => r.window.label === w.label)!.result.remaining,
+          resetAt: Math.ceil(
+            results.find((r) => r.window.label === w.label)!.result.resetAt / 1000
+          ),
         })),
       });
       return;
@@ -301,9 +323,9 @@ export function createTieredRateLimiter(opts: { redis?: Redis } = {}) {
 export async function getQuotaUsage(
   userId: string,
   tier: string,
-  redis?: Redis,
+  redis?: Redis
 ): Promise<QuotaUsage[]> {
-  const r = redis || (redisClient as any as Redis);
+  const r = redis || (redisClient as unknown as Redis);
   const config = TIERS[tier];
   if (!config) return [];
 

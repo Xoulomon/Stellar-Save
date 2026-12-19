@@ -6,10 +6,11 @@
  */
 
 import * as crypto from 'crypto';
-import { logger } from '../logger';
-import { prisma } from '../prisma_client';
+
 import { config } from '../config';
 import { fetchWithCorrelationId } from '../lib/http';
+import { logger } from '../logger';
+import { prisma } from '../prisma_client';
 
 export type KycStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
@@ -27,9 +28,49 @@ export interface KycStatusResult {
   reviewedAt?: string;
 }
 
+interface KycRecordDb {
+  userId: string;
+  walletAddress: string;
+  status: string;
+  kycProviderId?: string | null;
+  submittedAt: Date;
+  reviewedAt?: Date | null;
+}
+
+interface KycPrismaClient {
+  kycRecord: {
+    upsert(args: {
+      where: { userId: string };
+      create: {
+        userId: string;
+        walletAddress: string;
+        status: string;
+        kycProviderId: string | null;
+      };
+      update: {
+        walletAddress: string;
+        status: string;
+        kycProviderId: string | null;
+      };
+    }): Promise<KycRecordDb>;
+    findUnique(args: { where: { userId: string } }): Promise<KycRecordDb | null>;
+    update(args: {
+      where: { userId: string };
+      data: { status: string; reviewedAt: Date };
+    }): Promise<KycRecordDb>;
+  };
+  kycStatusEvent: {
+    create(args: {
+      data: { userId: string; oldStatus: string; newStatus: string };
+    }): Promise<unknown>;
+  };
+}
+
+const kycPrisma = prisma as unknown as KycPrismaClient;
+
 export async function submitKyc(opts: KycSubmitOpts): Promise<KycStatusResult> {
   const { userId, walletAddress, fields } = opts;
-  const providerUrl = (config as any).kyc?.providerUrl ?? process.env['KYC_PROVIDER_URL'] ?? 'https://sandbox.kyc-provider.example.com';
+  const providerUrl = config.kyc.providerUrl;
 
   // POST to provider — only send fields, never store raw docs locally
   const res = await fetchWithCorrelationId(`${providerUrl}/kyc`, {
@@ -46,18 +87,23 @@ export async function submitKyc(opts: KycSubmitOpts): Promise<KycStatusResult> {
     logger.warn('[kyc] provider returned non-ok status', { status: res.status, userId });
   }
 
-  const record = await (prisma as any).kycRecord.upsert({
+  const record = await kycPrisma.kycRecord.upsert({
     where: { userId },
     create: { userId, walletAddress, status: 'pending', kycProviderId: kycProviderId ?? null },
     update: { walletAddress, status: 'pending', kycProviderId: kycProviderId ?? null },
   });
 
   logger.info('[kyc] submitted', { userId, kycProviderId });
-  return { userId: record.userId, status: record.status as KycStatus, kycId: record.kycProviderId ?? undefined, submittedAt: record.submittedAt.toISOString() };
+  return {
+    userId: record.userId,
+    status: record.status as KycStatus,
+    kycId: record.kycProviderId ?? undefined,
+    submittedAt: record.submittedAt.toISOString(),
+  };
 }
 
 export async function getKycStatus(userId: string): Promise<KycStatusResult> {
-  const record = await (prisma as any).kycRecord.findUnique({ where: { userId } });
+  const record = await kycPrisma.kycRecord.findUnique({ where: { userId } });
   if (!record) return { userId, status: 'pending' };
   return {
     userId: record.userId,
@@ -69,11 +115,13 @@ export async function getKycStatus(userId: string): Promise<KycStatusResult> {
 }
 
 export async function pollAndUpdateStatus(userId: string): Promise<KycStatusResult> {
-  const record = await (prisma as any).kycRecord.findUnique({ where: { userId } });
+  const record = await kycPrisma.kycRecord.findUnique({ where: { userId } });
   if (!record || !record.kycProviderId) return getKycStatus(userId);
 
-  const providerUrl = (config as any).kyc?.providerUrl ?? process.env['KYC_PROVIDER_URL'] ?? 'https://sandbox.kyc-provider.example.com';
-  const res = await fetchWithCorrelationId(`${providerUrl}/kyc/${encodeURIComponent(record.kycProviderId)}`);
+  const providerUrl = config.kyc.providerUrl;
+  const res = await fetchWithCorrelationId(
+    `${providerUrl}/kyc/${encodeURIComponent(record.kycProviderId)}`
+  );
   if (!res.ok) {
     logger.warn('[kyc] status poll failed', { userId, status: res.status });
     return getKycStatus(userId);
@@ -84,7 +132,7 @@ export async function pollAndUpdateStatus(userId: string): Promise<KycStatusResu
 
   if (newStatus !== record.status) {
     await emitKycStatusChange(userId, record.status, newStatus);
-    await (prisma as any).kycRecord.update({
+    await kycPrisma.kycRecord.update({
       where: { userId },
       data: { status: newStatus, reviewedAt: new Date() },
     });
@@ -94,12 +142,20 @@ export async function pollAndUpdateStatus(userId: string): Promise<KycStatusResu
   return getKycStatus(userId);
 }
 
-export async function emitKycStatusChange(userId: string, oldStatus: string, newStatus: string): Promise<void> {
-  await (prisma as any).kycStatusEvent.create({ data: { userId, oldStatus, newStatus } });
+export async function emitKycStatusChange(
+  userId: string,
+  oldStatus: string,
+  newStatus: string
+): Promise<void> {
+  await kycPrisma.kycStatusEvent.create({ data: { userId, oldStatus, newStatus } });
   logger.info('[kyc] status change event emitted', { userId, oldStatus, newStatus });
 }
 
-export function verifyKycWebhookSignature(secret: string, rawBody: string, signature: string): boolean {
+export function verifyKycWebhookSignature(
+  secret: string,
+  rawBody: string,
+  signature: string
+): boolean {
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   try {
     return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));

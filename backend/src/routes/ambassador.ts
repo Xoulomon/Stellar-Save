@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { jwtAuthMiddleware, adminAuthMiddleware } from '../auth_middleware';
+
 import {
   getAmbassadorLeaderboard,
   getAmbassadorProfile,
@@ -7,24 +7,40 @@ import {
   distributeRewards,
   saveAmbassadorProfile,
 } from '../ambassador_service';
+import { jwtAuthMiddleware, adminAuthMiddleware } from '../modules/auth/auth_middleware';
+import { AppError } from '../lib/errors';
+import { parseOffsetParams, paginateArray } from '../lib/pagination';
+import {
+  createEnvelope,
+  createEnvelopeWithPagination,
+  createEmptyEnvelope,
+} from '../lib/response-envelope';
+
+import type { NextFunction } from 'express';
 
 export function createAmbassadorRouter(): Router {
   const router = Router();
 
   // GET /ambassadors/leaderboard — public
-  router.get('/leaderboard', (_req, res) => {
-    res.json(getAmbassadorLeaderboard());
+  router.get('/leaderboard', (req, res, next: NextFunction) => {
+    try {
+      const { offset, limit } = parseOffsetParams(req.query as Record<string, unknown>);
+      const { items, total } = paginateArray(getAmbassadorLeaderboard(), offset, limit);
+      res.json(createEnvelopeWithPagination(items, { offset, limit, total }));
+    } catch (err: unknown) {
+      next(err);
+    }
   });
 
   // GET /ambassadors/:address — public
-  router.get('/:address', (req, res) => {
+  router.get('/:address', (req, res, next: NextFunction) => {
     const profile = getAmbassadorProfile(req.params.address);
-    if (!profile) return res.status(404).json({ error: 'Ambassador not found' });
-    return res.json(profile);
+    if (!profile) return next(new AppError('AMBASSADOR_NOT_FOUND', 'Ambassador not found', 404));
+    return res.json(createEnvelope(profile));
   });
 
   // POST /ambassadors/evaluate — JWT protected
-  router.post('/evaluate', jwtAuthMiddleware, (req, res) => {
+  router.post('/evaluate', jwtAuthMiddleware, (req, res, next: NextFunction) => {
     const { address, reputationScore, contributions, referrals } = req.body as {
       address: string;
       reputationScore: number;
@@ -33,27 +49,39 @@ export function createAmbassadorRouter(): Router {
     };
 
     if (!address || reputationScore == null || contributions == null || referrals == null) {
-      return res.status(400).json({ error: 'Missing required fields: address, reputationScore, contributions, referrals' });
+      return next(
+        new AppError(
+          'MISSING_FIELDS',
+          'Missing required fields: address, reputationScore, contributions, referrals',
+          400
+        )
+      );
     }
 
     const tier = evaluateAmbassadorStatus(address, reputationScore, contributions, referrals);
-    if (!tier) return res.json({ eligible: false, tier: null });
+    if (!tier) return res.json(createEnvelope({ eligible: false, tier: null, profile: null }));
 
     const profile = saveAmbassadorProfile(address, tier, reputationScore, contributions, referrals);
-    return res.json({ eligible: true, tier, profile });
+    return res.json(createEnvelope({ eligible: true, tier, profile }));
   });
 
   // POST /ambassadors/:address/reward — admin protected
-  router.post('/:address/reward', adminAuthMiddleware, (req, res) => {
+  router.post('/:address/reward', adminAuthMiddleware, (req, res, next: NextFunction) => {
     const { amount } = req.body as { amount: number };
     if (amount == null || amount <= 0) {
-      return res.status(400).json({ error: 'amount must be a positive number' });
+      return next(new AppError('INVALID_AMOUNT', 'amount must be a positive number', 400));
     }
     try {
       distributeRewards(req.params.address, amount);
-      return res.json({ success: true });
+      return res.json(createEmptyEnvelope({ rewarded: true, amount }));
     } catch (err: unknown) {
-      return res.status(404).json({ error: err instanceof Error ? err.message : 'Unknown error' });
+      return next(
+        new AppError(
+          'AMBASSADOR_REWARD_FAILED',
+          err instanceof Error ? err.message : 'Unknown error',
+          404
+        )
+      );
     }
   });
 
