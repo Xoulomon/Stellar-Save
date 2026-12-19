@@ -2,6 +2,115 @@ import { logger } from './logger';
 import { prisma } from './prisma_client';
 
 /**
+ * Shape of a notification template record
+ */
+export interface NotificationTemplateRecord {
+  templateKey: string;
+  templateName: string;
+  templateType: string;
+  subject?: string | null;
+  htmlContent: string;
+  textContent: string;
+  placeholders: string[];
+  active?: boolean;
+}
+
+/**
+ * Error thrown when a template cannot be found
+ */
+export class TemplateNotFoundError extends Error {
+  constructor(public readonly templateKey: string) {
+    super(`Notification template not found: ${templateKey}`);
+    this.name = 'TemplateNotFoundError';
+  }
+}
+
+/**
+ * Template Manager interface
+ * Abstracts storage and rendering of notification templates
+ */
+export interface TemplateManager {
+  getTemplate(templateKey: string): Promise<NotificationTemplateRecord | null>;
+  render(
+    templateKey: string,
+    variables: Record<string, unknown>
+  ): Promise<{ subject?: string | null; htmlContent: string; textContent: string }>;
+  listActive(): Promise<NotificationTemplateRecord[]>;
+  create(data: {
+    templateKey: string;
+    templateName: string;
+    templateType: string;
+    subject?: string;
+    htmlContent: string;
+    textContent: string;
+    placeholders: string[];
+  }): Promise<NotificationTemplateRecord>;
+}
+
+/**
+ * Replace {{placeholder}} tokens in a string with provided values.
+ * Unknown placeholders are left untouched.
+ */
+export function renderPlaceholders(template: string, variables: Record<string, unknown>): string {
+  return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (match, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(variables, key)) {
+      const value = variables[key];
+      return value === undefined || value === null ? '' : String(value);
+    }
+    return match;
+  });
+}
+
+/**
+ * Prisma-backed implementation of TemplateManager
+ */
+export class PrismaTemplateManager implements TemplateManager {
+  async getTemplate(templateKey: string): Promise<NotificationTemplateRecord | null> {
+    return await prisma.notificationTemplate.findUnique({
+      where: { templateKey },
+    });
+  }
+
+  async render(
+    templateKey: string,
+    variables: Record<string, unknown>
+  ): Promise<{ subject?: string | null; htmlContent: string; textContent: string }> {
+    const template = await this.getTemplate(templateKey);
+    if (!template) {
+      throw new TemplateNotFoundError(templateKey);
+    }
+    return {
+      subject: template.subject ? renderPlaceholders(template.subject, variables) : template.subject,
+      htmlContent: renderPlaceholders(template.htmlContent, variables),
+      textContent: renderPlaceholders(template.textContent, variables),
+    };
+  }
+
+  async listActive(): Promise<NotificationTemplateRecord[]> {
+    return await prisma.notificationTemplate.findMany({
+      where: { active: true },
+    });
+  }
+
+  async create(data: {
+    templateKey: string;
+    templateName: string;
+    templateType: string;
+    subject?: string;
+    htmlContent: string;
+    textContent: string;
+    placeholders: string[];
+  }): Promise<NotificationTemplateRecord> {
+    return await prisma.notificationTemplate.create({
+      data,
+    });
+  }
+}
+
+export const prismaTemplateManager = new PrismaTemplateManager();
+=======
+
+/**
  * Notification Template Types
  */
 export enum NotificationTemplateType {
@@ -364,18 +473,14 @@ export class NotificationTemplateManager {
    * Get a template by key
    */
   static async getTemplate(templateKey: string) {
-    return await prisma.notificationTemplate.findUnique({
-      where: { templateKey },
-    });
+    return await prismaTemplateManager.getTemplate(templateKey);
   }
 
   /**
    * Get all active templates
    */
   static async getActiveTemplates() {
-    return await prisma.notificationTemplate.findMany({
-      where: { active: true },
-    });
+    return await prismaTemplateManager.listActive();
   }
 
   /**
@@ -390,9 +495,14 @@ export class NotificationTemplateManager {
     textContent: string;
     placeholders: string[];
   }) {
-    return await prisma.notificationTemplate.create({
-      data,
-    });
+    return await prismaTemplateManager.create(data);
+  }
+
+  /**
+   * Render a template by key with the given variables
+   */
+  static async renderTemplate(templateKey: string, variables: Record<string, unknown>) {
+    return await prismaTemplateManager.render(templateKey, variables);
   }
 
   /**

@@ -148,7 +148,7 @@ export function createHealthRouter(deps: HealthCheckDeps): Router {
   const router = Router();
   const { checkDatabase, checkRpc } = deps;
 
-  router.get('/healthz', (_req: Request, res: Response) => {
+  const livenessHandler = (_req: Request, res: Response) => {
     // Flat body by design — see the envelope exception note at the top of
     // this module.
     const body: LivenessResponse = {
@@ -157,9 +157,9 @@ export function createHealthRouter(deps: HealthCheckDeps): Router {
       timestamp: new Date().toISOString(),
     };
     res.status(200).json(body);
-  });
+  };
 
-  router.get('/readyz', async (_req: Request, res: Response) => {
+  const readinessHandler = async (_req: Request, res: Response) => {
     const start = Date.now();
 
     // Probes never reject — both factories convert failures into `up: false` —
@@ -187,7 +187,15 @@ export function createHealthRouter(deps: HealthCheckDeps): Router {
     };
 
     res.status(ready ? 200 : 503).json(body);
-  });
+  };
+
+  // Canonical probe paths (Issue #1514).
+  router.get('/healthz', livenessHandler);
+  router.get('/readyz', readinessHandler);
+
+  // Namespaced aliases (Issue #2236) for consumers that expect /health/*.
+  router.get('/health/live', livenessHandler);
+  router.get('/health/ready', readinessHandler);
 
   return router;
 }
