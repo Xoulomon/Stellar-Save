@@ -114,6 +114,12 @@ export class UpstreamError extends AppError {
   }
 }
 
+export class InternalError extends AppError {
+  constructor(message = 'Internal server error', details?: unknown) {
+    super(message, HTTP_STATUS_BY_CODE.INTERNAL_ERROR, 'INTERNAL_ERROR', details);
+  }
+}
+
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }

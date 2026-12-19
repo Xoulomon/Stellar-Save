@@ -138,3 +138,108 @@ describe('ErrorState (via ui barrel)', () => {
     expect(container.firstChild).toHaveClass('error-state--full-page');
   });
 });
+
+// ── UI Primitives (#2201) ─────────────────────────────────────────────────────
+
+import { Button } from './Button';
+import { Input } from './Input';
+import { Modal } from './Modal';
+
+describe('Button primitive (ui barrel)', () => {
+  it('renders with primary variant by default', () => {
+    render(<Button>Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+
+  it('renders all variants without crashing', () => {
+    const { unmount } = render(
+      <>
+        <Button variant="primary">P</Button>
+        <Button variant="secondary">S</Button>
+        <Button variant="danger">D</Button>
+        <Button variant="ghost">G</Button>
+      </>
+    );
+    expect(screen.getAllByRole('button')).toHaveLength(4);
+    unmount();
+  });
+
+  it('shows spinner when loading', () => {
+    const { container } = render(<Button loading>Loading</Button>);
+    expect(container.querySelector('.btn-spinner')).toBeInTheDocument();
+  });
+
+  it('is disabled when loading', () => {
+    render(<Button loading>Saving</Button>);
+    expect(screen.getByRole('button')).toBeDisabled();
+  });
+
+  it('applies correct size class', () => {
+    const { container } = render(<Button size="lg">Big</Button>);
+    expect(container.querySelector('.btn-lg')).toBeInTheDocument();
+  });
+});
+
+describe('Input primitive (ui barrel)', () => {
+  it('renders a text input by default', () => {
+    render(<Input label="Name" />);
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+  });
+
+  it('renders with error state', () => {
+    render(<Input label="Email" error="Invalid email" />);
+    expect(screen.getByText('Invalid email')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('renders helper text', () => {
+    render(<Input label="Amount" helperText="In XLM" />);
+    expect(screen.getByText('In XLM')).toBeInTheDocument();
+  });
+
+  it('shows required indicator', () => {
+    const { container } = render(<Input label="Address" required />);
+    expect(container.querySelector('.input-label-required')).toBeInTheDocument();
+  });
+});
+
+describe('Modal primitive (ui barrel)', () => {
+  it('renders dialog when open', () => {
+    render(
+      <Modal open onClose={vi.fn()} title="Test Modal">
+        <p>Content</p>
+      </Modal>
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('Test Modal')).toBeInTheDocument();
+  });
+
+  it('does not render when closed', () => {
+    render(
+      <Modal open={false} onClose={vi.fn()} title="Hidden">
+        <p>Content</p>
+      </Modal>
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('calls onClose when close button is clicked', () => {
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} title="Closeable">
+        <p>body</p>
+      </Modal>
+    );
+    fireEvent.click(screen.getByRole('button', { name: /close dialog/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders footer content', () => {
+    render(
+      <Modal open onClose={vi.fn()} title="With footer" footer={<button>Confirm</button>}>
+        <p>body</p>
+      </Modal>
+    );
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+  });
+});

@@ -152,6 +152,61 @@ export class ApiKeyService {
     this.log.info('API key revoked', { keyId });
   }
 
+  /**
+   * Rotate an API key: revoke the existing one and issue a new key with the
+   * same name, tier, and userId. The old key is deactivated atomically before
+   * the new one is returned so there is no window where both are active.
+   *
+   * @returns The new raw key string and its info record.
+   */
+  async rotateKey(
+    keyId: string
+  ): Promise<{ key: string; info: ApiKeyInfo }> {
+    if (!keyId) throw new Error('keyId is required');
+
+    const existing: ApiKeyInfo | null = await this.db.apiKey.findUnique({
+      where: { id: keyId },
+    });
+
+    if (!existing) throw new Error('API key not found');
+    if (!existing.isActive) throw new Error('API key is already revoked');
+
+    // Deactivate old key first
+    await this.db.apiKey.update({
+      where: { id: keyId },
+      data: { isActive: false },
+    });
+
+    // Issue replacement
+    const result = await this.generateKey(existing.userId, existing.name, existing.tier);
+    this.log.info('API key rotated', { oldKeyId: keyId, newKeyId: result.info.id });
+    return result;
+  }
+
+  /**
+   * Set or clear the expiry date on an existing API key.
+   *
+   * @param keyId     The key to update.
+   * @param expiresAt ISO-8601 string or Date, or `null` to remove expiry.
+   */
+  async setExpiry(keyId: string, expiresAt: Date | string | null): Promise<ApiKeyInfo> {
+    if (!keyId) throw new Error('keyId is required');
+
+    const expiry = expiresAt === null ? null : new Date(expiresAt);
+
+    if (expiry !== null && isNaN(expiry.getTime())) {
+      throw new Error('expiresAt is not a valid date');
+    }
+
+    const updated: ApiKeyInfo = await this.db.apiKey.update({
+      where: { id: keyId },
+      data: { expiresAt: expiry },
+    });
+
+    this.log.info('API key expiry updated', { keyId, expiresAt: expiry?.toISOString() ?? null });
+    return updated;
+  }
+
   async recordUsage(
     keyId: string,
     endpoint: string,

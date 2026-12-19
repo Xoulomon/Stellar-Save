@@ -7,9 +7,9 @@ import { AppError } from '../lib/errors';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
 import { withApiVersion } from '../lib/response-envelope';
 import { logger } from '../logger';
-import { ValidationMiddleware } from '../middleware/validation';
+import { validateBody } from '../middleware/validation';
 import { groupInvitationSchema } from '../middleware/validation.schemas';
-import { notificationService } from '../notification_service';
+import { notificationService } from '../modules/notifications/notification_service';
 import { prisma } from '../prisma_client';
 import { readinessCheckCache } from '../redis';
 
@@ -81,7 +81,7 @@ export function createV2Router(services: V1Services): Router {
   // POST /api/groups/:groupId/invite
   router.post(
     '/groups/:groupId/invite',
-    ValidationMiddleware.validateBody(groupInvitationSchema),
+    validateBody(groupInvitationSchema),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { groupId, email } = req.body;

@@ -11,6 +11,7 @@ import {
   revokeAllSessions,
 } from '../modules/auth/auth_service';
 import { AppError } from '../lib/errors';
+import { createEnvelope } from '../lib/response-envelope';
 import { validateBody, schemas } from '../lib/validation';
 import { logger } from '../logger';
 
@@ -41,7 +42,7 @@ export function createAuthRouter(): Router {
       try {
         const challenge = await generateChallenge(walletAddress);
         logger.info('Auth challenge issued', { walletAddress });
-        return res.status(200).json({ challenge });
+        return res.json(createEnvelope({ challenge }));
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to generate challenge';
         logger.warn('Auth challenge failed', { walletAddress, error: message });
@@ -68,7 +69,7 @@ export function createAuthRouter(): Router {
         const accessToken = issueJwt(walletAddress);
         const refreshToken = await issueRefreshToken(walletAddress);
         logger.info('Auth verification successful', { walletAddress });
-        return res.status(200).json({ accessToken, refreshToken });
+        return res.json(createEnvelope({ accessToken, refreshToken }));
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Verification failed';
         logger.warn('Auth verify error', { walletAddress, error: message });
@@ -91,7 +92,7 @@ export function createAuthRouter(): Router {
       const { refreshToken } = req.body;
       try {
         const tokens = await rotateRefreshToken(refreshToken);
-        return res.status(200).json(tokens);
+        return res.json(createEnvelope(tokens));
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Token rotation failed';
         logger.warn('Refresh token rotation failed', { error: message });
@@ -110,10 +111,10 @@ export function createAuthRouter(): Router {
     const { refreshToken } = req.body;
     try {
       await revokeSession(refreshToken);
-      return res.status(200).json({ message: 'Logged out' });
+      return res.json(createEnvelope({ message: 'Logged out' }));
     } catch (error) {
       logger.warn('Logout error', { error: String(error) });
-      return res.status(200).json({ message: 'Logged out' }); // idempotent
+      return res.json(createEnvelope({ message: 'Logged out' })); // idempotent
     }
   });
 
@@ -129,7 +130,7 @@ export function createAuthRouter(): Router {
       try {
         await revokeAllSessions(req.walletAddress!);
         logger.info('All sessions revoked', { walletAddress: req.walletAddress });
-        return res.status(200).json({ message: 'All sessions revoked' });
+        return res.json(createEnvelope({ message: 'All sessions revoked' }));
       } catch (error) {
         logger.error('logout-everywhere error', { error: String(error) });
         return next(new AppError('REVOKE_SESSIONS_FAILED', 'Failed to revoke sessions', 500));
