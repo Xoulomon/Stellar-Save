@@ -1,6 +1,29 @@
 import { Keypair } from '@stellar/stellar-sdk';
-import { generateChallenge, verifySignature, issueJwt, verifyJwt } from '../auth_service';
+import {
+  generateChallenge,
+  verifySignature,
+  issueJwt,
+  verifyJwt,
+  issueRefreshToken,
+  rotateRefreshToken,
+  revokeAllSessions,
+  revokeSession,
+} from '../auth_service';
 import * as redisClient from '../redis';
+import { prisma } from '../prisma_client';
+
+jest.mock('../prisma_client', () => ({
+  prisma: {
+    refreshToken: {
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  },
+}));
+
+const mockRefreshToken = (prisma as any).refreshToken;
 
 // Mock Redis so tests don't need a live Redis instance
 jest.mock('../redis', () => {
@@ -143,5 +166,136 @@ describe('issueJwt / verifyJwt', () => {
     const token = issueJwt(walletAddress);
     const payload = verifyJwt(token);
     expect(payload.sub).toBe(walletAddress);
+  });
+});
+
+describe('refresh tokens', () => {
+  it('creates a refresh-token record and returns a raw token', async () => {
+    mockRefreshToken.create.mockResolvedValue({});
+
+    const rawToken = await issueRefreshToken(walletAddress);
+
+    expect(rawToken).toMatch(/^[a-f0-9]{80}$/);
+    expect(mockRefreshToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tokenHash: expect.any(String),
+        walletAddress,
+        familyId: expect.any(String),
+        expiresAt: expect.any(Date),
+      }),
+    });
+  });
+
+  it('uses the supplied family id when issuing a token', async () => {
+    mockRefreshToken.create.mockResolvedValue({});
+
+    await issueRefreshToken(walletAddress, 'family-123');
+
+    expect(mockRefreshToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ familyId: 'family-123' }),
+    });
+  });
+
+  it('rejects an unknown refresh token', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue(null);
+
+    await expect(rotateRefreshToken('unknown-token')).rejects.toThrow(
+      'Invalid refresh token.'
+    );
+  });
+
+  it('rejects a revoked refresh token', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue({
+      revokedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      used: false,
+    });
+
+    await expect(rotateRefreshToken('revoked-token')).rejects.toThrow(
+      'Refresh token has been revoked.'
+    );
+  });
+
+  it('rejects an expired refresh token', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue({
+      revokedAt: null,
+      expiresAt: new Date(Date.now() - 60_000),
+      used: false,
+    });
+
+    await expect(rotateRefreshToken('expired-token')).rejects.toThrow(
+      'Refresh token has expired.'
+    );
+  });
+
+  it('revokes the family and rejects reused refresh tokens', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue({
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      used: true,
+      familyId: 'family-reuse',
+    });
+    mockRefreshToken.updateMany.mockResolvedValue({ count: 2 });
+
+    await expect(rotateRefreshToken('reused-token')).rejects.toThrow(
+      'Refresh token reuse detected. All sessions invalidated.'
+    );
+    expect(mockRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'family-reuse', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('rotates a valid token and issues an access token', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue({
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      used: false,
+      familyId: 'family-valid',
+      walletAddress,
+    });
+    mockRefreshToken.update.mockResolvedValue({});
+    mockRefreshToken.create.mockResolvedValue({});
+
+    const result = await rotateRefreshToken('valid-token');
+
+    expect(result.accessToken).toBeTruthy();
+    expect(result.refreshToken).toMatch(/^[a-f0-9]{80}$/);
+    expect(mockRefreshToken.update).toHaveBeenCalledWith({
+      where: { tokenHash: expect.any(String) },
+      data: { used: true },
+    });
+  });
+
+  it('revokes all sessions for a wallet', async () => {
+    mockRefreshToken.updateMany.mockResolvedValue({ count: 3 });
+
+    await revokeAllSessions(walletAddress);
+
+    expect(mockRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { walletAddress, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('revokes a device family only when the token exists', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue({
+      familyId: 'family-device',
+    });
+    mockRefreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+    await revokeSession('device-token');
+
+    expect(mockRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'family-device', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('does nothing when a device token does not exist', async () => {
+    mockRefreshToken.findUnique.mockResolvedValue(null);
+
+    await expect(revokeSession('missing-token')).resolves.toBeUndefined();
+    expect(mockRefreshToken.updateMany).not.toHaveBeenCalled();
   });
 });

@@ -30,6 +30,9 @@ Thresholds are enforced in two complementary places:
 | contracts  | 85%   | —        | —         | —          | `tarpaulin.toml` (`fail-under = 85`) + Codecov flag `contracts` |
 | backend    | 60%   | 50%      | 60%       | 60%        | `backend/jest.config.js` (`coverageThreshold`) + Codecov flag `backend` |
 
+The touched authentication module additionally has an 85% per-file gate in
+`backend/jest.config.js` for lines, branches, functions, and statements.
+
 ### Why these numbers
 
 - **contracts (85%)** — the smart contracts are the highest-risk component, so

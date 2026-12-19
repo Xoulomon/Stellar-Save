@@ -17,6 +17,12 @@ module.exports = {
       branches: 50,
       statements: 60,
     },
+    './src/auth_service.ts': {
+      lines: 85,
+      functions: 85,
+      branches: 85,
+      statements: 85,
+    },
   },
   setupFilesAfterEnv: [],
   moduleFileExtensions: ['ts', 'js'],
