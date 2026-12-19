@@ -9,14 +9,36 @@ import type { Request, Response, NextFunction } from 'express';
 // ── Winston logger with JSON formatter and daily log rotation ─────────────────
 
 const SENSITIVE_KEY_REGEX =
-  /(secret|authorization|password|token|api_?key|private_?key|seed|credential)/i;
+  /(secret|authorization|password|passwd|token|api_?key|private_?key|seed|credential|mnemonic|session|cookie|signature|email|e_?mail|phone|mobile|wallet|address|ssn|credit_?card|card_?number)/i;
+
+/** Keys whose values are PII and should be redacted even when nested in arrays. */
+const PII_KEY_REGEX = /(email|e_?mail|phone|mobile|wallet|address|ssn|credit_?card|card_?number)/i;
+
+const EMAIL_VALUE_REGEX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const PHONE_VALUE_REGEX = /(?:\+?\d[\d\s().-]{7,}\d)/g;
+const WALLET_VALUE_REGEX = /\bG[A-Z2-7]{55}\b/g;
+
+/**
+ * Redact PII patterns embedded in free-form string values (emails, phone
+ * numbers, Stellar wallet addresses) so they never leak into log lines.
+ */
+export function redactPiiString(value: string): string {
+  return value
+    .replace(EMAIL_VALUE_REGEX, '[REDACTED_EMAIL]')
+    .replace(WALLET_VALUE_REGEX, '[REDACTED_WALLET]')
+    .replace(PHONE_VALUE_REGEX, (match) => (match.replace(/\D/g, '').length >= 8 ? '[REDACTED_PHONE]' : match));
+}
 
 /**
  * Deeply redact sensitive keys (such as `secret`, `authorization`, private keys, etc.)
- * in metadata objects and wallet payloads before logging.
+ * and PII (email, phone, wallet address) in metadata objects and wallet payloads
+ * before logging. Recurses through nested objects and arrays.
  */
 export function redactSensitive<T>(value: T, depth = 0): T {
   if (depth > 10 || value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    return redactPiiString(value) as unknown as T;
+  }
   if (Array.isArray(value)) {
     return value.map((item) => redactSensitive(item, depth + 1)) as unknown as T;
   }
@@ -29,9 +51,11 @@ export function redactSensitive<T>(value: T, depth = 0): T {
     const result: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       if (SENSITIVE_KEY_REGEX.test(k)) {
-        result[k] = '[REDACTED]';
+        result[k] = PII_KEY_REGEX.test(k) ? '[REDACTED_PII]' : '[REDACTED]';
       } else if (typeof v === 'object' && v !== null) {
         result[k] = redactSensitive(v, depth + 1);
+      } else if (typeof v === 'string') {
+        result[k] = redactPiiString(v);
       } else {
         result[k] = v;
       }
@@ -49,8 +73,12 @@ const jsonFormat = winston.format.combine(
   winston.format((info) => {
     info['@timestamp'] = info.timestamp;
     const correlationId = getCorrelationId();
-    if (correlationId && info.correlation_id === undefined) {
+    if (correlationId) {
+      // Always prefer the active request context id so every log line emitted
+      // during a request is correlated, even if a caller passed a stale one.
       info.correlation_id = correlationId;
+    } else if (info.correlation_id === undefined) {
+      info.correlation_id = null;
     }
     return info;
   })(),
@@ -130,13 +158,20 @@ function toMeta(rest: unknown[]): Record<string, unknown> | undefined {
 }
 
 function emit(level: LogLevel, msg: unknown, rest: unknown[]): void {
-  const message =
+  const rawMessage =
     typeof msg === 'string'
       ? msg
       : msg instanceof Error
         ? (msg.stack ?? msg.message)
         : safeStringify(msg);
-  winstonLogger.log(level, message, toMeta(rest));
+  const message = redactPiiString(rawMessage);
+  const meta = toMeta(rest);
+  const correlationId = getCorrelationId();
+  const enriched: Record<string, unknown> = {
+    ...(meta ?? {}),
+    ...(correlationId ? { correlation_id: correlationId } : {}),
+  };
+  winstonLogger.log(level, message, Object.keys(enriched).length > 0 ? enriched : undefined);
 }
 
 /**
@@ -176,7 +211,7 @@ function installConsoleBridge(): void {
     (...args: unknown[]) => {
       const [first, ...rest] = args;
       const message = [first, ...rest].map(formatConsoleArg).join(' ');
-      winstonLogger.log(level, message);
+      emit(level, message, []);
     };
 
   /* eslint-disable no-console -- logger module: intentionally patches console */

@@ -17,6 +17,10 @@
 
 /**
  * Standard error object shape
+ *
+ * `code` is intentionally typed as `string` so that it accepts both the
+ * typed `AppErrorCode` union (from the central error middleware) and any
+ * legacy string codes still emitted by existing routes.
  */
 export interface ApiError {
   code: string;
@@ -93,16 +97,7 @@ export function errorEnvelope(
   message: string,
   details?: Record<string, unknown>
 ): ApiResponseEnvelope<null> {
-  return {
-    data: null,
-    errors: [
-      {
-        code,
-        message,
-        ...(details && { details }),
-      },
-    ],
-  };
+  return errorEnvelopeMulti([{ code, message, details }]);
 }
 
 /**
@@ -120,7 +115,11 @@ export function errorEnvelopeMulti(
 ): ApiResponseEnvelope<null> {
   return {
     data: null,
-    errors,
+    errors: errors.map(({ code, message, details }) => ({
+      code,
+      message,
+      ...(details !== undefined && { details }),
+    })),
   };
 }
 

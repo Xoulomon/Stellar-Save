@@ -39,18 +39,30 @@ export function getCorrelationId(): string | undefined {
   return context?.correlationId ?? context?.requestId;
 }
 
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0]?.trim() || undefined;
+  return value?.trim() || undefined;
+}
+
 export function getRequestCorrelationId(req?: Request): string | undefined {
-  return (
-    (req?.headers['x-correlation-id'] as string | undefined) ||
-    (req?.headers['x-request-id'] as string | undefined) ||
-    (req?.res?.getHeader('x-correlation-id') as string | undefined) ||
-    getCorrelationId()
+  const headerCorrelationId = firstHeaderValue(req?.headers?.['x-correlation-id']);
+  const headerRequestId = firstHeaderValue(req?.headers?.['x-request-id']);
+  const responseHeader = req?.res?.getHeader?.('x-correlation-id');
+  const responseCorrelationId = firstHeaderValue(
+    typeof responseHeader === 'string' || Array.isArray(responseHeader)
+      ? responseHeader
+      : undefined
   );
+
+  return headerCorrelationId || headerRequestId || responseCorrelationId || getCorrelationId();
 }
 
 export function attachCorrelationId(req: Request, res: Response): string {
   const correlationId = getRequestCorrelationId(req) || createCorrelationId();
   res.setHeader('x-correlation-id', correlationId);
+  if (!res.getHeader('x-request-id')) {
+    res.setHeader('x-request-id', correlationId);
+  }
   return correlationId;
 }
 
@@ -59,9 +71,11 @@ export function getPropagationHeaders(
 ): Record<string, string> {
   if (!context) return {};
   const headers: Record<string, string> = {};
-  const requestId = context.requestId ?? context.correlationId;
-  const traceId = context.traceId ?? context.correlationId;
+  const correlationId = context.correlationId ?? context.requestId;
+  const requestId = context.requestId ?? correlationId;
+  const traceId = context.traceId ?? correlationId;
 
+  if (correlationId) headers['x-correlation-id'] = correlationId;
   if (requestId) headers['x-request-id'] = requestId;
   if (traceId) headers['x-trace-id'] = traceId;
   if (context.spanId) headers['x-span-id'] = context.spanId;

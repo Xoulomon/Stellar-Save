@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 
-import { prisma } from './lib/prisma';
-import { logger } from './logger';
-import { notificationPreferenceRepository } from './modules/notifications/notification-preference.repository';
+import { prisma } from '../../lib/prisma';
+import { logger } from '../../logger';
+import { notificationPreferenceRepository } from '../notifications/notification-preference.repository';
 
 /**
  * User Preference Manager Service
@@ -28,7 +28,7 @@ export class UserPreferenceManager {
         unsubscribeToken: crypto.randomUUID(),
       });
 
-      logger.info(`Created default preferences for user: ${userId}`);
+      logger.info('Created default notification preferences', { userId });
     }
 
     return preferences;
@@ -50,7 +50,7 @@ export class UserPreferenceManager {
   ) {
     const preferences = await notificationPreferenceRepository.updateByUserId(userId, updates);
 
-    logger.info(`Updated preferences for user: ${userId}`, updates);
+    logger.info('Updated notification preferences', { userId, updates });
     return preferences;
   }
 
@@ -157,7 +157,7 @@ export class UserPreferenceManager {
       update: { userId, platform, isValid: true, lastUsedAt: now },
     });
 
-    logger.info(`Device token registered for user: ${userId}`, { platform });
+    logger.info('Device token registered', { userId, platform });
     return record;
   }
 
@@ -170,7 +170,7 @@ export class UserPreferenceManager {
       data: { isValid: false },
     });
 
-    logger.info(`Device token unregistered for user: ${userId}`);
+    logger.info('Device token unregistered', { userId });
     return { userId, deviceToken, unregisteredAt: new Date() };
   }
 
@@ -183,7 +183,7 @@ export class UserPreferenceManager {
       select: { token: true },
     });
 
-    logger.info(`Retrieved device tokens for user: ${userId}`);
+    logger.info('Retrieved device tokens', { userId, count: tokens.length });
     return tokens.map((entry) => entry.token);
   }
 
@@ -225,7 +225,7 @@ export class UserPreferenceManager {
   ) {
     const count = await notificationPreferenceRepository.updateManyByUserIds(userIds, updates);
 
-    logger.info(`Batch updated ${count} user preferences`);
+    logger.info('Batch updated notification preferences', { count });
     return { count };
   }
 }

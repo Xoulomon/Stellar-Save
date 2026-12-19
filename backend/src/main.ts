@@ -1,12 +1,12 @@
-import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
 import { config } from './config';
-import { logger } from './logger';
+import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware } from './middleware/errorMiddleware';
 import { notFoundMiddleware } from './middleware/notFoundMiddleware';
+import { validationMiddleware } from './middleware/validationMiddleware';
 import docsRouter from './docs';
 
 async function bootstrap() {
@@ -21,14 +21,16 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // Request-ID propagation: assign/propagate a request id for every request
-  // so it can be included in logs and error responses.
+  // so it can be included in logs and error responses. Registered before all
+  // routes so the correlation ID is available to the logger context.
   app.use(requestId);
   app.use(docsRouter);
 
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+  // Schema validation at the boundary (replaces ad hoc ValidationPipe usage).
+  app.use(validationMiddleware);
   app.enableCors();
 
-  // Consolidated error handling middleware (mounted after routes are resolved).
+  // Consolidated error handling middleware (mounted last, after routes).
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
 
