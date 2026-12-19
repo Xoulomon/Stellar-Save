@@ -1,22 +1,32 @@
-# Stellar-Save — Rotational Savings on Stellar
+# Project
 
-**A decentralized rotational savings and credit association (ROSCA) built on Stellar Soroban smart contracts.**
+A full-stack application with a backend API (REST + GraphQL) and a frontend client.
 
-Stellar Save is a traditional community-based savings system where members contribute a fixed amount regularly, and each member receives the total pool on a rotating basis. This project brings this time-tested financial mechanism to the blockchain, making it transparent, trustless, and accessible globally.
+## Documentation
 
-## 🎯 What is Stellar-Save?
+- [Getting Started](docs/guides/getting-started.md)
+- [Backend Service Map](backend/docs/service-map.md)
+- [API Reference](docs/api/README.md) — external REST/GraphQL reference, versioning and deprecation policy
+- [Contracts](contracts/README.md)
 
-Stellar-Save is a rotating savings and credit association (ROSCA) common in Nigeria and across Africa. Members:
-- Form a group with a fixed contribution amount
-- Contribute the same amount each cycle (e.g., weekly or monthly)
-- Take turns receiving the full pool of contributions
-- Build trust and financial discipline within communities
+## API Reference
 
-**This Soroban implementation makes Stellar-Save:**
-- ✅ Trustless (no central coordinator needed)
-- ✅ Transparent (all transactions on-chain)
-- ✅ Accessible (anyone with a Stellar wallet can join)
-- ✅ Programmable (automated payouts, no manual coordination)
+The external API reference for the backend REST and GraphQL endpoints is published under [`docs/api/`](docs/api/README.md). It is generated from the existing backend route and schema definitions and includes the versioning and deprecation policy for external consumers.
+
+## Repository Layout
+
+## Workspace Status
+
+Not every top-level directory is built the same way. The table below records the
+maintenance status of directories whose role is not obvious from the build scripts.
+
+| Directory             | Status       | Notes |
+|-----------------------|--------------|-------|
+| `zk/`                 | Experimental | Zero-knowledge proof subsystem. Not built in root CI. Open HIGH-priority audit items in [`zk/CIRCUIT_AUDIT.md`](zk/CIRCUIT_AUDIT.md) tracked by issue #1327. Keep in place until the audit closes. |
+| `mobile/quarantine/`  | Active       | Triage list for flaky Maestro E2E flows. Read by `mobile/scripts/run-tests.sh`; do not archive. See [`mobile/quarantine/README.md`](mobile/quarantine/README.md). |
+
+Archived work, if any, lives under [`docs/archive/`](docs/archive/) with a status
+note explaining why it was parked.
 
 ## 🏗️ Architecture
 
@@ -48,195 +58,51 @@ For detailed architecture documentation, see [docs/architecture.md](docs/archite
 - **Token Ready**: Architecture supports custom Stellar tokens (roadmap item)
 - **Transparent**: All contributions and payouts are verifiable on-chain
 
-## 🛠️ Quick Start
+## 🛠️ Quick Start & Workspace Guides
 
-### Prerequisites
+Start with the [Monorepo Developer Setup](docs/SETUP.md) for prerequisites,
+installation, Docker, and build/test commands. For component-specific details,
+use the guides below:
 
-- [Rust](https://www.rust-lang.org/tools/install) (1.70+)
-- [Soroban CLI](https://soroban.stellar.org/docs/getting-started/setup)
-- [Stellar CLI](https://developers.stellar.org/docs/tools/stellar-cli)
+- 🚀 **Smart Contracts**: See [contracts/stellar-save/src/lib.rs](contracts/stellar-save/src/lib.rs) and the [QUICK_REFERENCE.md](docs/reference/quick-reference.md) for smart contract API documentation.
+- 💻 **Frontend Web App**: See [frontend/README.md](frontend/README.md) for React/TypeScript setup, environment configuration (`VITE_*`), MUI theme tokens, and local development commands.
+- 📱 **Mobile Application**: See [mobile/README.md](mobile/README.md) for Expo React Native setup, iOS/Android emulator instructions, and mobile architecture.
+- 🛠️ **Scripts & Tooling**: See [scripts/README.md](scripts/README.md) for build (`build.sh`), test (`test.sh`), and deployment (`deploy_testnet.sh`, `deploy_mainnet.sh`) scripts.
+- ⚙️ **Backend Service**: See [backend/README.md](backend/README.md) for server setup, environment variables schema, and indexer configuration.
 
-### Build
-
-```bash
-./scripts/build.sh
-```
-
-### Test
+### Common Development Commands
 
 ```bash
-./scripts/test.sh
-```
+# Clone the repository
+git clone https://github.com/Xoulomon/Stellar-Save.git
+cd Stellar-Save
 
-### Setup Environment
+# Install workspace dependencies (pnpm is the only supported package manager)
+corepack enable
+pnpm install --frozen-lockfile
 
-1. Copy the example environment file:
-```bash
-cp .env.example .env
-```
+# Build workspace packages
+pnpm build
 
-2. Configure your environment variables in `.env`:
-```bash
-# Network configuration
-STELLAR_NETWORK=testnet
-STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-
-# Contract addresses (after deployment)
-CONTRACT_GUESS_THE_NUMBER=<your-contract-id>
-CONTRACT_FUNGIBLE_ALLOWLIST=<your-contract-id>
-CONTRACT_NFT_ENUMERABLE=<your-contract-id>
-
-# Frontend configuration
-VITE_STELLAR_NETWORK=testnet
-VITE_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-```
-
-3. Network configurations are defined in `environments.toml`:
-   - `testnet` - Stellar testnet
-   - `mainnet` - Stellar mainnet
-   - `futurenet` - Stellar futurenet
-   - `standalone` - Local development
-
-### Deploy to Testnet
-
-```bash
-# Configure your testnet identity first
-stellar keys generate deployer --network testnet
-
-# Deploy
-./scripts/deploy_testnet.sh
-```
-
-### Run Demo
-
-Follow the step-by-step guide in [demo/demo-script.md](demo/demo-script.md)
-
-## 📖 Documentation
-
-### Core Documentation
-- [Architecture Overview](docs/architecture.md)
-- [Storage Layout](docs/storage-layout.md)
-- [Threat Model & Security](docs/threat-model.md)
-- [Roadmap](docs/roadmap.md)
-- [API Reference](docs/api-reference.md)
-
-### Architectural Decisions (ADRs)
-Decisions on key architectural and design choices:
-- [ADR-001: Rotating Savings Groups (ROSCA) Architecture](docs/adr/ADR-001-rotating-savings-groups.md)
-- [ADR-002: Storage Layout and Key Design](docs/adr/ADR-002-storage-layout.md)
-- [ADR-003: Contract Upgrade Path and Versioning](docs/adr/ADR-003-upgrade-path.md)
-- [ADR Template](docs/adr/ADR-TEMPLATE.md) - Use this to propose new architectural decisions
-
-For more information on ADRs, see the [ADR Index](docs/adr/README.md).
-
-## 🎓 Smart Contract API
-
-### Group Management
-```rust
+# Run workspace tests
+pnpm test
 create_group(contribution_amount, cycle_duration, max_members) -> u64
 get_group(group_id) -> Group
 list_members(group_id) -> Vec<Address>
-```
-
-### Membership
-```rust
 join_group(group_id)
 is_member(group_id, address) -> bool
-```
-
-### Contributions
-```rust
-contribute(group_id)
+  
+contribute(group_id, member, amount)
 get_contribution_status(group_id, cycle_number) -> Vec<(Address, bool)>
-```
-
-### Payouts
-```rust
 execute_payout(group_id)
 is_complete(group_id) -> bool
-```
+pause_group(group_id, caller)    // Creator-only: halt contributions & payouts
+unpause_group(group_id, caller)  // Creator-only: resume contributions & payouts
 
-## 🧪 Testing
+## Handsoff notes
 
-Comprehensive test suite covering:
-- ✅ Group creation and configuration
-- ✅ Member joining and validation
-- ✅ Contribution flow and tracking
-- ✅ Payout rotation and distribution
-- ✅ Group completion lifecycle
-- ✅ Error handling and edge cases
+<!-- handsoff-issue-2051 -->
+- #2051: [Backend] Split monolithic services into NestJS modules
 
-Run tests:
-```bash
-cargo test
-```
-
-## 🌍 Why This Matters
-
-**Financial Inclusion**: Over 1.7 billion adults globally are unbanked. Ajo/Esusu has served African communities for generations as a trusted savings mechanism.
-
-**Blockchain Benefits**:
-- No need for a trusted coordinator
-- Transparent contribution and payout history
-- Programmable rules enforced by smart contracts
-- Accessible to anyone with a Stellar wallet
-
-**Target Users**:
-- African diaspora communities
-- Unbanked/underbanked populations
-- Small business owners needing working capital
-- Communities building financial discipline
-
-
-## 🗺️ Roadmap
-
-- **v1.0** (Current): XLM-only groups, basic functionality
-- **v1.1**: Custom token support (USDC, EURC, etc.)
-- **v2.0**: Flexible payout schedules, penalty mechanisms
-- **v3.0**: Frontend UI with wallet integration
-- **v4.0**: Mobile app, fiat on/off-ramps
-
-See [docs/roadmap.md](docs/roadmap.md) for details.
-
-## 🤝 Contributing
-
-We welcome contributions! Please:
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-See our [Code of Conduct](CODE_OF_CONDUCT.md) and [Contributing Guidelines](CONTRIBUTING.md).
-
-### 🌊 Drips Wave Contributors
-
-This project participates in **Drips Wave** - a contributor funding program! Check out:
-- **[Wave Contributor Guide](docs/wave-guide.md)** - How to earn funding for contributions
-- **[Wave-Ready Issues](docs/wave-ready-issues.md)** - 12 funded issues ready to tackle
-- **GitHub Issues** labeled with `wave-ready` - Earn 100-200 points per issue
-
-Issues are categorized as:
-- `trivial` (100 points) - Documentation, simple tests, minor fixes
-- `medium` (150 points) - Helper functions, validation logic, moderate features  
-- `high` (200 points) - Core features, complex integrations, security enhancements
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- Stellar Development Foundation for Soroban
-- African communities that have practiced Ajo/Esusu for centuries
-- Drips Wave for supporting public goods funding
-
-## 📞 Contact
-
-- **Issues**: [GitHub Issues](https://github.com/Xoulomon/Stellar-Save/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/Xoulomon/Stellar-Save/discussions)
-- **Telegram**: [@Xoulomon]
-
----
-
-**Built with ❤️ for financial inclusion on Stellar**
+<!-- handsoff-issue-2104 -->
+- #2104: [Testing] Integration tests for REST API with test DB

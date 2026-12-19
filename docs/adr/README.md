@@ -1,86 +1,72 @@
-# Architectural Decision Records (ADRs)
+# Architecture Decision Records (ADRs)
 
-This directory contains Architectural Decision Records (ADRs) for Stellar-Save. ADRs document significant architectural decisions with their context, rationale, and consequences.
+This directory contains the Architecture Decision Records (ADRs) for the Stellar Save project. ADRs document significant architectural decisions made during the development of the platform.
+
+## What is an ADR?
+
+An Architecture Decision Record captures a single architecture decision, including the context, the decision itself, and the consequences. They serve as a historical record of why certain architectural choices were made.
 
 ## ADR Index
 
-| ADR | Title | Status | Date |
-|-----|-------|--------|------|
-| [ADR-001](./ADR-001-rotating-savings-groups.md) | Rotating Savings Groups (ROSCA) Architecture | Accepted | 2024 |
-| [ADR-002](./ADR-002-storage-layout.md) | Storage Layout and Key Design | Accepted | 2024 |
-| [ADR-003](./ADR-003-upgrade-path.md) | Contract Upgrade Path and Versioning | Accepted | 2024 |
+| Record file | Title | Status | Date |
+|-------------|-------|--------|------|
+| [ADR-001-soroban-platform-choice.md](./ADR-001-soroban-platform-choice.md) | Choice of Soroban Over Other Smart Contract Platforms | Accepted | 2026-05-29 |
+| [ADR-002-sequential-payout-order.md](./ADR-002-sequential-payout-order.md) | Sequential Payout Order Default | Accepted | 2026-05-29 |
+| [ADR-003-event-indexing-approach.md](./ADR-003-event-indexing-approach.md) | Backend Event Indexing Approach | Accepted | 2026-05-29 |
+| [ADR-004-contract-module-boundaries.md](./ADR-004-contract-module-boundaries.md) | Contract Module Boundaries | Accepted | 2026-07-29 |
+| [ADR-005-webhook-retry-contract.md](./ADR-005-webhook-retry-contract.md) | Webhook Retry and Idempotency Semantics | Accepted | Not recorded |
+| [ADR-006-on-chain-vs-off-chain-source-of-truth.md](./ADR-006-on-chain-vs-off-chain-source-of-truth.md) | On-Chain vs Off-Chain Source of Truth | Proposed | 2026-10-19 |
+| [ADR-006-package-manager.md](./ADR-006-package-manager.md) | Workspace Package Manager — pnpm | Accepted | 2026-10-18 |
+| [ADR-007-event-schema-versioning.md](./ADR-007-event-schema-versioning.md) | Event Schema Versioning and Domain Module Split | Accepted | 2026-10-21 |
+| [ADR-007-mobile-app-ownership.md](./ADR-007-mobile-app-ownership.md) | Mobile App Ownership — Capacitor vs. Expo React Native | Accepted | 2026-10-19 |
+| [ADR-008-token-custody-and-escrow.md](./ADR-008-token-custody-and-escrow.md) | Token Custody and Escrow Lifecycle | Accepted | 2026-11-23 |
+| [0001-wallet-connection.md](./0001-wallet-connection.md) | Multi-Wallet Connection Architecture | Accepted | 2026-08-28 |
+| [00XX-zk-architecture.md](./00XX-zk-architecture.md) | zk Subsystem Architecture and Trust Assumptions | Proposed | TBD |
 
-## Why ADRs?
+Some historical files reuse ADR-006/ADR-007 identifiers (and one uses ADR-0001).
+The file name is therefore the unambiguous link for those records; new numbered
+decisions continue from ADR-008.
 
-Architectural decisions in blockchain projects have long-term consequences:
-- **Immutable data**: Stored contracts are permanent until upgrade
-- **Team communication**: Developers need to understand historical decisions
-- **Future decisions**: New ADRs depend on understanding previous decisions
-- **Maintainability**: ADRs make the codebase easier to understand and modify
+## ADR Status Lifecycle
 
-ADRs provide:
-- **Context**: Why was this decision made?
-- **Rationale**: What alternatives were considered?
-- **Consequences**: What are the trade-offs?
-- **Examples**: How is this implemented?
+- **Proposed** — Under discussion, open for feedback
+- **Accepted** — Approved and in effect
+- **Deprecated** — No longer in effect, superseded by a newer ADR
+- **Superseded** — Replaced by another ADR (linked)
 
-## How to Use ADRs
+## Creating a New ADR
 
-### Proposing a New ADR
+1. Copy the template from `ADR-001` as a starting point
+2. Number sequentially (next: ADR-009)
+3. Fill in all sections: Context, Decision, Rationale, Consequences
+4. Submit as a PR for team review
+5. Update this index
 
-1. Copy the [ADR-TEMPLATE.md](./ADR-TEMPLATE.md)
-2. Name it `ADR-NNN-title-of-decision.md` (where NNN is the next number)
-3. Fill in all sections
-4. Open a pull request for discussion
-5. Update this README when accepted
+## Related Documentation
 
-### Reading ADRs
+- [Contributing Guide](../../CONTRIBUTING.md)
+- [API Reference](../api/README.md)
+- [Backend Architecture](../../backend/README.md)
 
-Start with the index above, then:
-1. Read the Summary section first
-2. Understand the Problem
-3. Review the Decision
-4. Check Related Decisions for context
-5. See Examples for practical implementation
+## Adding New ADRs
 
-### Referencing ADRs
+When making significant architectural decisions:
 
-When making decisions in code:
-- Reference relevant ADRs in comments
-- Link to ADRs in PRs when they affect architecture
-- Use ADRs to guide new feature design
+1. Create a new file: `ADR-NNN-short-title.md`
+2. Use the standard format (see above)
+3. Link it in this index
+4. Update the status as the decision evolves
+5. Reference related ADRs
 
-Example:
-```rust
-// See ADR-002: Storage Layout for why we use this key structure
-let key = format!("group:{}:members", group_id);
-```
+## Superseding ADRs
 
-## Decision Statuses
+If a decision is reversed or updated:
 
-- **Proposed**: Suggested but not yet accepted
-- **Accepted**: Consensus reached, implementation in progress or complete
-- **Deprecated**: No longer used, superseded by newer ADR
-- **Superseded**: Replaced by a newer decision
-
-## ADR Guidelines
-
-- **Keep it focused**: One decision per ADR
-- **Be concrete**: Provide code examples
-- **Consider alternatives**: Explain why other approaches were rejected
-- **Think long-term**: Consider implications for future changes
-- **Document trade-offs**: Be honest about consequences
+1. Update the original ADR status to "Superseded by ADR-NNN"
+2. Create a new ADR explaining the change
+3. Link both ADRs together
 
 ## References
 
-- [ADR GitHub Template](https://github.com/joelparkerhenderson/architecture_decision_record)
-- [ADR Best Practices](https://adr.github.io/)
-- [Stellar Documentation](https://developers.stellar.org/)
-- [Soroban Smart Contracts](https://soroban.stellar.org/)
-
-## Related Documents
-
-- [Architecture Overview](../architecture.md)
-- [Storage Layout](../storage-layout.md)
-- [Contract Reference](../contract-reference.md)
-- [Threat Model](../threat-model.md)
+- [ADR GitHub Organization](https://adr.github.io/)
+- [Michael Nygard's article on ADRs](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions)

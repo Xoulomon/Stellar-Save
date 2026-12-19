@@ -1,0 +1,10 @@
+# App entry flow — confirms the initial authenticated dashboard is ready.
+appId: com.stellarsave.mobile
+---
+- runFlow: setup.yaml
+- assertVisible:
+    id: "dashboard-screen"
+- assertVisible:
+    id: "wallet-balance-card"
+- assertVisible:
+    id: "dashboard-tab"

@@ -4,6 +4,8 @@
 **Contract:** StellarSaveContract  
 **Platform:** Stellar Soroban
 
+> This document is supplemented by [Contract API Reference](contract-api-reference.md), which covers all public helper types and functions in `group.rs`, `contribution.rs`, and `payout.rs`. Looking for the backend REST/HTTP API instead of the on-chain contract API? See the [Public API Reference](api/interactive-api-reference.md).
+
 ## Table of Contents
 
 1. [Overview](#overview)
@@ -59,6 +61,7 @@ pub struct Group {
     pub created_at: u64,              // Creation timestamp
     pub started: bool,                // Whether group has started cycles
     pub started_at: u64,              // Timestamp when group started
+    pub paused: bool,                 // Whether group is paused by creator (blocks contributions/payouts)
 }
 ```
 
@@ -208,6 +211,9 @@ pub fn create_group(
     contribution_amount: i128,
     cycle_duration: u64,
     max_members: u32,
+    token_address: Address,
+    grace_period_seconds: u64,
+    payout_order: PayoutOrder,
 ) -> Result<u64, StellarSaveError>
 ```
 
@@ -217,12 +223,21 @@ pub fn create_group(
 - `contribution_amount`: Fixed contribution per member per cycle (stroops, 1 XLM = 10^7 stroops)
 - `cycle_duration`: Length of each cycle in seconds
 - `max_members`: Maximum number of members allowed
+- `token_address`: SEP-41 token contract used for group contributions and payouts
+- `grace_period_seconds`: Allowed contribution grace period in seconds
+- `payout_order`: Payout strategy (`Sequential`, `Random`, or `Bid`)
 
 **Returns:**
 - `Ok(u64)`: Unique group ID
 - `Err(StellarSaveError)`: Error if validation fails
 
+**Automatic Rounding:**
+- Contribution amounts are automatically rounded to the nearest 0.01 XLM (100,000 stroops) to prevent precision issues with very small amounts
+- For example: 100,050 stroops → 100,000 stroops, 150,001 stroops → 200,000 stroops
+- If the rounded amount is ≤ 0, the function returns `InvalidAmount` error
+
 **Errors:**
+- `InvalidAmount`: Contribution amount rounds to zero or is invalid
 - `InvalidState`: Parameters violate global configuration limits
 
 **Example:**
@@ -233,7 +248,10 @@ let group_id = contract.create_group(
     creator_address,
     100_000_000,  // 10 XLM in stroops
     604_800,      // 7 days in seconds
-    5             // max 5 members
+    5,            // max 5 members
+    token_address,
+    86_400,       // 1 day grace period
+    PayoutOrder::Sequential,
 )?;
 ```
 
@@ -246,7 +264,10 @@ stellar contract invoke \
   --creator CREATOR_ADDRESS \
   --contribution_amount 100000000 \
   --cycle_duration 604800 \
-  --max_members 5
+    --max_members 5 \
+    --token_address TOKEN_CONTRACT_ADDRESS \
+    --grace_period_seconds 86400 \
+    --payout_order Sequential
 ```
 
 ---
@@ -456,6 +477,82 @@ pub fn activate_group(
 ```rust
 // Activate group once minimum members joined
 contract.activate_group(env, group_id, creator_address, 3);
+```
+
+---
+
+### pause_group
+
+Pauses a group, blocking all contributions and payouts. Only the group creator can pause.
+
+**Signature:**
+```rust
+pub fn pause_group(
+    env: Env,
+    group_id: u64,
+    caller: Address,
+) -> Result<(), StellarSaveError>
+```
+
+**Parameters:**
+- `env`: Soroban environment
+- `group_id`: ID of the group to pause
+- `caller`: Address of the caller (must be group creator, requires authorization)
+
+**Returns:**
+- `Ok(())`: Group paused successfully
+- `Err(StellarSaveError)`: Error if validation fails
+
+**Errors:**
+- `GroupNotFound`: Group doesn't exist
+- `Unauthorized`: Caller is not the group creator
+- `InvalidState`: Group is not in Active status
+
+**Side Effects:**
+- Sets `group.paused = true` and `group.status = GroupStatus::Paused`
+- Emits `GroupPaused` event
+
+**Example:**
+```rust
+contract.pause_group(env, group_id, creator_address)?;
+```
+
+---
+
+### unpause_group
+
+Unpauses a paused group, re-enabling contributions and payouts. Only the group creator can unpause.
+
+**Signature:**
+```rust
+pub fn unpause_group(
+    env: Env,
+    group_id: u64,
+    caller: Address,
+) -> Result<(), StellarSaveError>
+```
+
+**Parameters:**
+- `env`: Soroban environment
+- `group_id`: ID of the group to unpause
+- `caller`: Address of the caller (must be group creator, requires authorization)
+
+**Returns:**
+- `Ok(())`: Group unpaused successfully
+- `Err(StellarSaveError)`: Error if validation fails
+
+**Errors:**
+- `GroupNotFound`: Group doesn't exist
+- `Unauthorized`: Caller is not the group creator
+- `InvalidState`: Group is not in Paused status
+
+**Side Effects:**
+- Sets `group.paused = false` and `group.status = GroupStatus::Active`
+- Emits `GroupUnpaused` event
+
+**Example:**
+```rust
+contract.unpause_group(env, group_id, creator_address)?;
 ```
 
 ## Member Operations
@@ -673,6 +770,50 @@ if received {
 ---
 
 ## Contribution Tracking
+
+### contribute
+
+Records a contribution from a member for the current cycle. Blocked when the group is paused.
+
+**Signature:**
+```rust
+pub fn contribute(
+    env: Env,
+    group_id: u64,
+    member: Address,
+    amount: i128,
+) -> Result<(), StellarSaveError>
+```
+
+**Parameters:**
+- `env`: Soroban environment
+- `group_id`: ID of the group to contribute to
+- `member`: Address of the contributing member (requires authorization)
+- `amount`: Contribution amount in stroops (must match group's required amount)
+
+**Returns:**
+- `Ok(())`: Contribution recorded successfully
+- `Err(StellarSaveError)`: Error if validation fails
+
+**Errors:**
+- `GroupNotFound`: Group doesn't exist
+- `InvalidState`: Group is paused (`group.paused == true`) or not in Active status
+- `NotMember`: Caller is not a member of the group
+- `AlreadyContributed`: Member already contributed this cycle
+- `InvalidAmount`: Amount doesn't match group's required contribution
+
+**Side Effects:**
+- Stores contribution record in persistent storage
+- Updates cycle total and contributor count
+- Emits `ContributionMade` event
+
+**Example:**
+```rust
+// Contribute 10 XLM to group 1
+contract.contribute(env, 1, member_address, 100_000_000)?;
+```
+
+---
 
 ### validate_contribution_amount
 
@@ -1195,7 +1336,7 @@ stateDiagram-v2
     Active --> Completed: All cycles finished
     Active --> Cancelled: cancel_group()
     
-    Paused --> Active: resume_group()
+    Paused --> Active: unpause_group() / resume_group()
     Paused --> Cancelled: cancel_group()
     
     Completed --> [*]

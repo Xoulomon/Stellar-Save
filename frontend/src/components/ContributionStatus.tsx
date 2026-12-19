@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from "react";
-import { ContributionCycle, Member } from "../types/contribution";
+import React, { useState, useEffect } from 'react';
+
+import { formatShortAddress as formatAddress } from '../lib/formatters';
+
+import type { ContributionCycle, Member } from '../types/contribution';
 
 interface ContributionStatusProps {
   cycle: ContributionCycle;
@@ -8,14 +11,10 @@ interface ContributionStatusProps {
   refreshInterval?: number; // ms
 }
 
-function formatAddress(address: string): string {
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
-
 function formatTimeLeft(deadline: Date): string {
   const now = new Date();
   const diff = deadline.getTime() - now.getTime();
-  if (diff <= 0) return "Deadline passed";
+  if (diff <= 0) return 'Deadline passed';
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
   const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
@@ -39,16 +38,16 @@ function DeadlineBadge({ deadline }: { deadline: Date }) {
   return (
     <span
       className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold ${
-        isUrgent
-          ? "bg-red-100 text-red-700 animate-pulse"
-          : "bg-yellow-100 text-yellow-700"
+        isUrgent ? 'bg-red-100 text-red-700 animate-pulse' : 'bg-yellow-100 text-yellow-700'
       }`}
+      aria-label={`Deadline: ${timeLeft}`}
     >
       <svg
         className="w-3 h-3"
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"
+        aria-hidden="true"
       >
         <path
           strokeLinecap="round"
@@ -62,26 +61,19 @@ function DeadlineBadge({ deadline }: { deadline: Date }) {
   );
 }
 
-function MemberRow({
-  member,
-  isCurrentUser,
-}: {
-  member: Member;
-  isCurrentUser: boolean;
-}) {
+function MemberRow({ member, isCurrentUser }: { member: Member; isCurrentUser: boolean }) {
   return (
     <div
       className={`flex items-center justify-between p-3 rounded-lg border transition-colors ${
-        member.contributed
-          ? "bg-green-50 border-green-200"
-          : "bg-red-50 border-red-200"
-      } ${isCurrentUser ? "ring-2 ring-indigo-400" : ""}`}
+        member.contributed ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'
+      } ${isCurrentUser ? 'ring-2 ring-indigo-400' : ''}`}
     >
       <div className="flex items-center gap-3">
-        {/* Status indicator */}
+        {/* Status indicator dot — decorative; status text below is the accessible label */}
         <div
+          aria-hidden="true"
           className={`w-3 h-3 rounded-full flex-shrink-0 ${
-            member.contributed ? "bg-green-500" : "bg-red-400"
+            member.contributed ? 'bg-green-500' : 'bg-red-400'
           }`}
         />
         {/* Address / name */}
@@ -89,9 +81,7 @@ function MemberRow({
           <p className="text-sm font-medium text-gray-800">
             {member.name || formatAddress(member.address)}
             {isCurrentUser && (
-              <span className="ml-2 text-xs text-indigo-600 font-semibold">
-                (you)
-              </span>
+              <span className="ml-2 text-xs text-indigo-600 font-semibold">(you)</span>
             )}
           </p>
           {member.contributed && member.contributedAt && (
@@ -110,12 +100,10 @@ function MemberRow({
         )}
         <span
           className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-            member.contributed
-              ? "bg-green-100 text-green-700"
-              : "bg-red-100 text-red-600"
+            member.contributed ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'
           }`}
         >
-          {member.contributed ? "✓ Paid" : "✗ Pending"}
+          {member.contributed ? '✓ Paid' : '✗ Pending'}
         </span>
       </div>
     </div>
@@ -149,9 +137,7 @@ export function ContributionStatus({
       <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-white font-bold text-lg">
-              Cycle #{cycle.cycleId}
-            </h2>
+            <h2 className="text-white font-bold text-lg">Cycle #{cycle.cycleId}</h2>
             <p className="text-indigo-200 text-sm">Contribution Status</p>
           </div>
           <div className="flex items-center gap-2">
@@ -164,12 +150,15 @@ export function ContributionStatus({
                 }}
                 className="p-1.5 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
                 title="Refresh"
+                aria-label="Refresh contribution status"
+                type="button"
               >
                 <svg
                   className="w-4 h-4 text-white"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
+                  aria-hidden="true"
                 >
                   <path
                     strokeLinecap="round"
@@ -190,14 +179,21 @@ export function ContributionStatus({
           <span className="text-sm font-medium text-gray-600">
             {cycle.contributedCount} of {cycle.totalMembers} contributed
           </span>
-          <span className="text-sm font-bold text-indigo-600">
-            {Math.round(progress)}%
-          </span>
+          <span className="text-sm font-bold text-indigo-600">{Math.round(progress)}%</span>
         </div>
-        <div className="w-full bg-gray-200 rounded-full h-2.5">
+        {/* Progressbar: role + aria attributes expose value to assistive technologies */}
+        <div
+          className="w-full bg-gray-200 rounded-full h-2.5"
+          role="progressbar"
+          aria-valuenow={Math.round(progress)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`Contribution progress: ${cycle.contributedCount} of ${cycle.totalMembers} members contributed`}
+        >
           <div
             className="bg-gradient-to-r from-indigo-500 to-green-500 h-2.5 rounded-full transition-all duration-500"
             style={{ width: `${progress}%` }}
+            aria-hidden="true"
           />
         </div>
         <div className="flex justify-between mt-2 text-xs text-gray-500">
@@ -212,7 +208,8 @@ export function ContributionStatus({
         {contributed.length > 0 && (
           <div>
             <h3 className="text-sm font-semibold text-green-700 mb-2 flex items-center gap-1">
-              <span className="w-2 h-2 bg-green-500 rounded-full inline-block" />
+              {/* Decorative dot — heading text is the accessible label */}
+              <span aria-hidden="true" className="w-2 h-2 bg-green-500 rounded-full inline-block" />
               Contributed ({contributed.length})
             </h3>
             <div className="space-y-2">
@@ -231,7 +228,8 @@ export function ContributionStatus({
         {pending.length > 0 && (
           <div>
             <h3 className="text-sm font-semibold text-red-600 mb-2 flex items-center gap-1">
-              <span className="w-2 h-2 bg-red-400 rounded-full inline-block" />
+              {/* Decorative dot — heading text is the accessible label */}
+              <span aria-hidden="true" className="w-2 h-2 bg-red-400 rounded-full inline-block" />
               Pending ({pending.length})
             </h3>
             <div className="space-y-2">

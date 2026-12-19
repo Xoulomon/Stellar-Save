@@ -1,83 +1,156 @@
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
+import { Stack, Box, Typography, Alert, TextField, IconButton } from '@mui/material';
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 
-import { useState } from 'react';
-import { Stack, Typography, Box } from '@mui/material';
-import { AppCard, AppLayout } from '../ui';
-import { useWallet } from '../hooks/useWallet';
-import { useUserProfile } from '../hooks/useUserProfile';
-import { useTransactions } from '../hooks/useTransactions';
-import { UserStats } from '../components/UserStats';
-import { SettingsSection } from '../components/SettingsSection';
 import TransactionTable from '../components/TransactionTables';
+import { useProfileData } from '../hooks/useProfileData';
+import { AppCard, AppLayout } from '../ui';
+import { buildRoute } from '../routing/constants';
+
+import {
+  ProfileHeader,
+  ProfileOverview,
+  ProfileSettings,
+  NotificationPreferences,
+  SecuritySettings,
+} from './profile';
+
 import type { Transaction } from '../types/transaction';
 
+// ── Tab config ────────────────────────────────────────────────────────────────
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'history', label: 'Transaction History' },
+  { id: 'settings', label: 'Profile Settings' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'security', label: 'Security' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+
+// ── ProfilePage ───────────────────────────────────────────────────────────────
+
 /**
- * Profile page - user profile, stats, participation history, and settings
+ * ProfilePage — public route export (props unchanged).
+ *
+ * This is a thin container: all data loading lives in useProfileData,
+ * all visual sections live in frontend/src/pages/profile/.
  */
 export default function ProfilePage() {
-  const { activeAddress } = useWallet();
-  const { profile, isLoading: profileLoading } = useUserProfile(activeAddress || undefined);
-  const { transactions, isLoading: transactionsLoading } = useTransactions();
-  const [activeTab, setActiveTab] = useState('overview');
+  const { address: routeAddress } = useParams<{ address?: string }>();
+  const navigate = useNavigate();
 
-  const handleTransactionClick = (tx: Transaction) => {
-    // In a real app, this would open a transaction detail modal
-    console.log('Transaction clicked:', tx);
+  const {
+    activeAddress,
+    profile,
+    isLoading,
+    transactions,
+    formState,
+    startEditName,
+    cancelEditName,
+    confirmEditName,
+    setNameInput,
+    feedback,
+    showFeedback,
+  } = useProfileData();
+
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+
+  // Redirect to address-scoped URL if not already there
+  useEffect(() => {
+    if (!routeAddress && activeAddress) {
+      navigate(buildRoute.profile(activeAddress), { replace: true });
+    }
+  }, [routeAddress, activeAddress, navigate]);
+
+  const handleTransactionClick = (_tx: Transaction) => {
+    // placeholder — wire up detail modal when available
   };
 
-  const tabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'history', label: 'Transaction History' },
-    { id: 'settings', label: 'Settings' },
-  ];
+  const handleSaveSettings = (name: string, _theme: string, _language: string) => {
+    showFeedback('Profile settings saved.');
+    // name is managed inside ProfileSettings local state; persist here if needed
+    void name;
+  };
 
   return (
     <AppLayout
       title="Profile"
-      subtitle="Your account information and settings"
+      subtitle="Review savings history, total contributions, and group participation."
       footerText="Stellar Save - Built for transparent, on-chain savings"
     >
       <Stack spacing={3}>
-        {/* Profile Header */}
+        {feedback && <Alert severity="success">{feedback}</Alert>}
+
+        {/* Profile header card */}
         <AppCard>
-          <Stack spacing={2}>
-            <Typography variant="h2">Profile</Typography>
-            <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, alignItems: { xs: 'flex-start', sm: 'center' } }}>
-              <Typography color="text.secondary">
-                Wallet Address: {activeAddress || 'Not connected'}
-              </Typography>
-              {profile && (
-                <Typography color="text.secondary" sx={{ fontSize: '0.875rem' }}>
-                  Member since: {profile.joinDate.toLocaleDateString()}
-                </Typography>
-              )}
+          {formState.editingName ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <TextField
+                value={formState.nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                size="small"
+                label="Display Name"
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') confirmEditName();
+                  if (e.key === 'Escape') cancelEditName();
+                }}
+              />
+              <IconButton onClick={confirmEditName} color="primary" aria-label="Confirm name">
+                <CheckIcon />
+              </IconButton>
+              <IconButton onClick={cancelEditName} aria-label="Cancel edit">
+                <CloseIcon />
+              </IconButton>
             </Box>
-          </Stack>
+          ) : (
+            <ProfileHeader
+              address={activeAddress}
+              displayName={formState.displayName}
+              joinDate={profile?.joinDate}
+              onEditName={startEditName}
+            />
+          )}
         </AppCard>
 
-        {/* Tabbed Content */}
         <AppCard>
-          {/* Custom Tab Headers */}
-          <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-            <Box sx={{ display: 'flex', gap: 0 }}>
-              {tabs.map((tab) => (
+          {/* Tab headers */}
+          <Box
+            sx={{ borderBottom: 1, borderColor: 'divider', mb: 3, overflowX: 'auto' }}
+            role="tablist"
+            aria-label="Profile sections"
+          >
+            <Box sx={{ display: 'flex', gap: 0, minWidth: 'max-content' }}>
+              {TABS.map((tab) => (
                 <Box
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
+                  role="tab"
+                  id={`tab-${tab.id}`}
+                  aria-selected={activeTab === tab.id}
+                  aria-controls={`profile-panel-${tab.id}`}
+                  tabIndex={activeTab === tab.id ? 0 : -1}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setActiveTab(tab.id);
+                  }}
                   sx={{
-                    px: 3,
+                    px: { xs: 2, sm: 3 },
                     py: 2,
                     cursor: 'pointer',
                     borderBottom: activeTab === tab.id ? 2 : 0,
                     borderColor: 'primary.main',
                     bgcolor: activeTab === tab.id ? 'action.selected' : 'transparent',
-                    '&:hover': {
-                      bgcolor: 'action.hover',
-                    },
+                    '&:hover': { bgcolor: 'action.hover' },
                     transition: 'all 0.2s',
+                    whiteSpace: 'nowrap',
                   }}
                 >
                   <Typography
-                    variant="body1"
+                    variant="body2"
                     sx={{
                       fontWeight: activeTab === tab.id ? 600 : 400,
                       color: activeTab === tab.id ? 'primary.main' : 'text.secondary',
@@ -90,32 +163,41 @@ export default function ProfilePage() {
             </Box>
           </Box>
 
-          <Box sx={{ mt: 3 }}>
+          {/* Tab panels */}
+          <Box>
             {activeTab === 'overview' && (
-              <Stack spacing={3}>
-                {profileLoading ? (
-                  <Typography>Loading profile...</Typography>
-                ) : profile ? (
-                  <UserStats stats={profile.stats} />
-                ) : (
-                  <Typography>No profile data available</Typography>
-                )}
-              </Stack>
+              <Box role="tabpanel" id="profile-panel-overview" aria-labelledby="tab-overview">
+                <ProfileOverview profile={profile} isLoading={isLoading} />
+              </Box>
             )}
 
             {activeTab === 'history' && (
-              <Stack spacing={3}>
+              <Stack spacing={2} role="tabpanel" id="profile-panel-history" aria-labelledby="tab-history">
                 <Typography variant="h3">Transaction History</Typography>
                 <TransactionTable
                   transactions={transactions}
-                  isLoading={transactionsLoading}
+                  isLoading={isLoading}
                   onRowClick={handleTransactionClick}
                 />
               </Stack>
             )}
 
             {activeTab === 'settings' && (
-              <SettingsSection />
+              <Box role="tabpanel" id="profile-panel-settings" aria-labelledby="tab-settings">
+                <ProfileSettings displayName={formState.displayName} onSave={handleSaveSettings} />
+              </Box>
+            )}
+
+            {activeTab === 'notifications' && (
+              <Box role="tabpanel" id="profile-panel-notifications" aria-labelledby="tab-notifications">
+                <NotificationPreferences />
+              </Box>
+            )}
+
+            {activeTab === 'security' && (
+              <Box role="tabpanel" id="profile-panel-security" aria-labelledby="tab-security">
+                <SecuritySettings />
+              </Box>
             )}
           </Box>
         </AppCard>
