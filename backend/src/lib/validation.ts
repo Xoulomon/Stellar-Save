@@ -19,6 +19,43 @@ import { config } from '../config';
 import type { Request, Response, NextFunction } from 'express';
 import type { ZodTypeAny } from 'zod';
 
+// ── Structured validation error details ──────────────────────────────────────
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+  code?: string;
+}
+
+/**
+ * Error thrown/forwarded when boundary validation fails.
+ * Extends AppError so existing error-handling middleware keeps working,
+ * while exposing structured `details` for clients and tests.
+ */
+export class ValidationError extends AppError {
+  public readonly details: ValidationIssue[];
+
+  constructor(issues: ValidationIssue[], location: 'body' | 'query' | 'params' = 'body') {
+    const message = issues
+      .map((i) => `${i.path || location}: ${i.message}`)
+      .join('; ');
+    super('VALIDATION_ERROR', message || 'Validation failed', 400);
+    this.name = 'ValidationError';
+    this.details = issues;
+  }
+}
+
+function toIssues(
+  error: { issues: Array<{ path: (string | number)[]; message: string; code?: string }> },
+  location: 'body' | 'query' | 'params'
+): ValidationIssue[] {
+  return error.issues.map((e) => ({
+    path: e.path.join('.') || location,
+    message: e.message,
+    code: e.code,
+  }));
+}
+
 // ── Primitive / reusable schemas ─────────────────────────────────────────────
 
 /** Stellar public key: 56-character base32 G… address */
@@ -423,10 +460,7 @@ export function validateBody<T extends ZodTypeAny>(schema: T) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'body'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'body'), 'body'));
     }
     req.body = result.data as ValidatedInput<T>;
     next();
@@ -446,10 +480,7 @@ export function validateQuery<T extends ZodTypeAny>(schema: T) {
   ): void => {
     const result = schema.safeParse(req.query);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'query'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'query'), 'query'));
     }
     req.validatedQuery = result.data as ValidatedInput<T>;
     next();
@@ -464,10 +495,7 @@ export function validateParams<T extends ZodTypeAny>(schema: T) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.params);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'params'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'params'), 'params'));
     }
     Object.assign(req.params, result.data);
     next();

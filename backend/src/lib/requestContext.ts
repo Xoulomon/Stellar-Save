@@ -41,18 +41,34 @@ export function getCorrelationId(): string | undefined {
   return context?.correlationId ?? context?.requestId;
 }
 
-export function getRequestCorrelationId(req?: Request): string | undefined {
-  const headerCorrelationId =
-    (req?.headers[config.correlationIdHeader] as string | undefined) ||
-    (req?.headers[config.requestIdHeader] as string | undefined) ||
-    (req?.res?.getHeader(config.correlationIdHeader) as string | undefined);
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0]?.trim() || undefined;
+  return value?.trim() || undefined;
+}
 
-  return headerCorrelationId || getCorrelationId();
+export function getRequestCorrelationId(req?: Request): string | undefined {
+  const headerCorrelationId = firstHeaderValue(
+    req?.headers?.[config.correlationIdHeader] as string | string[] | undefined
+  );
+  const headerRequestId = firstHeaderValue(
+    req?.headers?.[config.requestIdHeader] as string | string[] | undefined
+  );
+  const responseHeader = req?.res?.getHeader?.(config.correlationIdHeader);
+  const responseCorrelationId = firstHeaderValue(
+    typeof responseHeader === 'string' || Array.isArray(responseHeader)
+      ? responseHeader
+      : undefined
+  );
+
+  return headerCorrelationId || headerRequestId || responseCorrelationId || getCorrelationId();
 }
 
 export function attachCorrelationId(req: Request, res: Response): string {
   const correlationId = getRequestCorrelationId(req) || createCorrelationId();
   res.setHeader(config.correlationIdHeader, correlationId);
+  if (!res.getHeader(config.requestIdHeader)) {
+    res.setHeader(config.requestIdHeader, correlationId);
+  }
   return correlationId;
 }
 
@@ -61,9 +77,11 @@ export function getPropagationHeaders(
 ): Record<string, string> {
   if (!context) return {};
   const headers: Record<string, string> = {};
-  const requestId = context.requestId ?? context.correlationId;
-  const traceId = context.traceId ?? context.correlationId;
+  const correlationId = context.correlationId ?? context.requestId;
+  const requestId = context.requestId ?? correlationId;
+  const traceId = context.traceId ?? correlationId;
 
+  if (correlationId) headers[config.correlationIdHeader] = correlationId;
   if (requestId) headers[config.requestIdHeader] = requestId;
   if (traceId) headers[config.traceIdHeader] = traceId;
   if (context.spanId) headers[config.spanIdHeader] = context.spanId;

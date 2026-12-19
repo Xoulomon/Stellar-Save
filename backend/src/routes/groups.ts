@@ -1,12 +1,13 @@
 import { Router } from 'express';
 
-import { InMemoryGroupsRepository } from '../services/group/groups.repository';
-import { GroupsService } from '../services/group/groups.service';
+import { InMemoryGroupsRepository } from '../modules/groups/groups.repository';
+import { GroupsService } from '../modules/groups/groups.service';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
 import { runInTransaction } from '../lib/transaction';
 import { config } from '../config';
 import { rateLimiter } from '../rate_limiter';
 import { cacheService } from '../cacheMiddleware';
+import { createEnvelope } from '../lib/response-envelope';
 
 /**
  * Groups controller: request/response mapping only. No business rules and no
@@ -44,8 +45,9 @@ export function createGroupsRouter(
       }
 
       const groups = await service.listGroupsWithMembers();
-      await cacheService.set(cacheKey, groups, config.cacheTtlSeconds);
-      res.json(groups);
+      const envelope = createEnvelope(groups);
+      await cacheService.set(cacheKey, envelope, config.cacheTtlSeconds);
+      res.json(envelope);
     } catch (error) {
       next(error);
     }
@@ -68,10 +70,11 @@ export function createGroupsRouter(
       }
 
       const group = await service.getGroupByIdWithMembers(req.params.id);
+      const envelope = createEnvelope(group);
       if (group !== undefined && group !== null) {
-        await cacheService.set(cacheKey, group, config.cacheTtlSeconds);
+        await cacheService.set(cacheKey, envelope, config.cacheTtlSeconds);
       }
-      res.json(group);
+      res.json(envelope);
     } catch (error) {
       next(error);
     }

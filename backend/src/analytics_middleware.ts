@@ -7,7 +7,10 @@ import { createRateLimiterMiddleware } from './rate_limiter';
 import * as redis from './redis';
 import { CacheKeyBuilder } from './lib/cache-key-builder';
 import { CACHE_TTL_SECONDS } from './lib/cache-config';
-import { invalidateAnalyticsCacheByDate as invalidateAnalyticsCacheByDateService } from './analytics_service';
+import {
+  invalidateAnalyticsCacheByDate as invalidateAnalyticsCacheByDateService,
+  invalidateAnalyticsCache as invalidateAnalyticsCacheService,
+} from './analytics_service';
 
 import type { RateLimiterOptions } from './rate_limiter';
 import type { Request, Response, NextFunction } from 'express';
@@ -108,11 +111,7 @@ export function createAnalyticsMiddlewareStack() {
  * Invalidate cache for analytics data
  */
 export async function invalidateAnalyticsCache(pattern: string = 'http_cache:/analytics/*') {
-  try {
-    await redis.delPattern(pattern);
-  } catch (error) {
-    logger.error('Error invalidating analytics cache:', error);
-  }
+  await invalidateAnalyticsCacheService(pattern);
 }
 
 /**

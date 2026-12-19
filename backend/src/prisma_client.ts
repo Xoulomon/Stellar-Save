@@ -14,23 +14,67 @@ const prismaConnectionsTotal = new Gauge({
 });
 
 // ── Managed Prisma provider with read-replica support ────────────────────────
-class PrismaReadReplicaClient {
-  private primaryClient: PrismaClient;
-  private replicaClient?: PrismaClient;
+
+/** Minimal config surface required to construct a Prisma client. */
+export interface PrismaClientConfig {
+  database: {
+    url: string;
+    replicaUrl?: string;
+  };
+}
+
+/** Minimal logger surface used by the managed client. */
+export interface PrismaClientLogger {
+  info(message: string, meta?: Record<string, unknown>): void;
+}
+
+/** Factory signature for creating a raw PrismaClient (enables test mocking). */
+export type PrismaClientFactory = (options: {
+  datasources: { db: { url: string } };
+}) => PrismaClient;
+
+const defaultClientFactory: PrismaClientFactory = (options) => new PrismaClient(options);
+
+const WRITE_OPERATIONS = [
+  'create',
+  'update',
+  'delete',
+  'upsert',
+  'createMany',
+  'updateMany',
+  'deleteMany',
+];
+
+/**
+ * Managed Prisma client with read-replica routing.
+ *
+ * Dependencies (config, logger, client factory) are injected via the
+ * constructor so the class can be instantiated per-request/per-test and
+ * mocked without module-level singletons.
+ */
+export class PrismaReadReplicaClient {
+  private readonly primaryClient: PrismaClient;
+  private readonly replicaClient?: PrismaClient;
   private replicaHealthy = true;
 
-  constructor() {
-    this.primaryClient = new PrismaClient({
-      datasources: { db: { url: config.database.url } },
+  constructor(
+    private readonly clientConfig: PrismaClientConfig = config,
+    private readonly clientLogger: PrismaClientLogger = logger,
+    private readonly clientFactory: PrismaClientFactory = defaultClientFactory,
+  ) {
+    this.primaryClient = this.clientFactory({
+      datasources: { db: { url: this.clientConfig.database.url } },
     });
     prismaConnectionsTotal.inc();
 
-    if (config.database.replicaUrl) {
-      this.replicaClient = new PrismaClient({
-        datasources: { db: { url: config.database.replicaUrl } },
+    if (this.clientConfig.database.replicaUrl) {
+      this.replicaClient = this.clientFactory({
+        datasources: { db: { url: this.clientConfig.database.replicaUrl } },
       });
       prismaConnectionsTotal.inc();
-      logger.info('Read replica configured', { replicaUrl: config.database.replicaUrl });
+      this.clientLogger.info('Read replica configured', {
+        replicaUrl: this.clientConfig.database.replicaUrl,
+      });
     }
   }
 
@@ -49,6 +93,20 @@ class PrismaReadReplicaClient {
     return this.replicaClient;
   }
 
+  /** Mark the replica unhealthy so subsequent reads fall back to the primary. */
+  markReplicaUnhealthy(): void {
+    this.replicaHealthy = false;
+  }
+
+  /** Mark the replica healthy again so reads resume routing to it. */
+  markReplicaHealthy(): void {
+    this.replicaHealthy = true;
+  }
+
+  isReplicaHealthy(): boolean {
+    return this.replicaHealthy;
+  }
+
   async disconnect(): Promise<void> {
     await this.primaryClient.$disconnect();
     prismaConnectionsTotal.dec();
@@ -59,31 +117,62 @@ class PrismaReadReplicaClient {
   }
 }
 
-const prismaSingleton = new PrismaReadReplicaClient();
+/**
+ * NestJS-injectable provider wrapping the managed Prisma client.
+ *
+ * Construct it with injected config/logger (or let Nest resolve them) rather
+ * than relying on module-level singletons.
+ */
+export class PrismaService extends PrismaReadReplicaClient {
+  constructor(
+    clientConfig: PrismaClientConfig = config,
+    clientLogger: PrismaClientLogger = logger,
+    clientFactory: PrismaClientFactory = defaultClientFactory,
+  ) {
+    super(clientConfig, clientLogger, clientFactory);
+  }
+}
 
-/** Single managed Prisma instance — import this everywhere instead of `new PrismaClient()`. */
-export const prisma = new Proxy(prismaSingleton.getClient(), {
-  get: (target: PrismaClient, prop: string) => {
-    if (typeof (target as unknown as Record<string, unknown>)[prop] === 'function') {
-      const isWrite = [
-        'create',
-        'update',
-        'delete',
-        'upsert',
-        'createMany',
-        'updateMany',
-        'deleteMany',
-      ].some((m) => prop.endsWith(m));
-      const client = prismaSingleton.getClient(isWrite);
-      return (client as unknown as Record<string, unknown>)[prop];
+/** Factory provider for NestJS DI: `{ provide: PrismaService, useFactory: ... }`. */
+export function createPrismaService(
+  clientConfig: PrismaClientConfig = config,
+  clientLogger: PrismaClientLogger = logger,
+  clientFactory: PrismaClientFactory = defaultClientFactory,
+): PrismaService {
+  return new PrismaService(clientConfig, clientLogger, clientFactory);
+}
+
+/**
+ * @deprecated Use `PrismaService` / `createPrismaService` with dependency
+ * injection instead. Retained as a lazy compatibility shim for legacy callers.
+ */
+export const prisma = new Proxy({} as PrismaClient, {
+  get: (_target: PrismaClient, prop: string) => {
+    const client = getDefaultPrismaClient();
+    if (typeof (client as unknown as Record<string, unknown>)[prop] === 'function') {
+      const isWrite = WRITE_OPERATIONS.some((m) => prop.endsWith(m));
+      const selected = client.getClient(isWrite);
+      return (selected as unknown as Record<string, unknown>)[prop];
     }
-    return (target as unknown as Record<string, unknown>)[prop];
+    return (client as unknown as Record<string, unknown>)[prop];
   },
 }) as PrismaClient;
 
+let defaultClient: PrismaReadReplicaClient | undefined;
+
+function getDefaultPrismaClient(): PrismaReadReplicaClient {
+  if (!defaultClient) {
+    defaultClient = new PrismaReadReplicaClient();
+  }
+  return defaultClient;
+}
+
 /** Call on process shutdown to gracefully close all DB connections. */
 export async function disconnectPrisma(): Promise<void> {
-  await prismaSingleton.disconnect();
+  if (defaultClient) {
+    await defaultClient.disconnect();
+    defaultClient = undefined;
+  }
 }
 
 // ── Repository layer over Prisma ─────────────────────────────────────────────
@@ -106,12 +195,18 @@ export interface PrismaDelegate<T> {
 /**
  * Generic repository wrapping a single Prisma model delegate.
  * Reads are routed to the replica when healthy; writes always hit the primary.
+ *
+ * The managed client is injected (defaulting to the lazy compatibility client)
+ * so repositories can be unit-tested with a mocked Prisma client.
  */
 export class PrismaRepository<T> {
-  constructor(private readonly delegateName: string) {}
+  constructor(
+    private readonly delegateName: string,
+    private readonly clientProvider: () => PrismaReadReplicaClient = getDefaultPrismaClient,
+  ) {}
 
   private delegate(isWrite: boolean): PrismaDelegate<T> {
-    const client = prismaSingleton.getClient(isWrite) as unknown as Record<
+    const client = this.clientProvider().getClient(isWrite) as unknown as Record<
       string,
       PrismaDelegate<T>
     >;
@@ -148,13 +243,76 @@ export class PrismaRepository<T> {
    * consistent across the codebase.
    */
   transaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
-    return prismaSingleton.transaction(fn);
+    return this.clientProvider().transaction(fn);
+  }
+
+  /**
+   * Batched relation lookup: fetches the parent records and their relations in
+   * a single query via `include`/`select`, avoiding per-record N+1 queries.
+   */
+  findManyWithRelations(args: {
+    where?: unknown;
+    select?: Record<string, unknown>;
+    include?: Record<string, unknown>;
+    take?: number;
+    skip?: number;
+    orderBy?: unknown;
+  }): Promise<T[]> {
+    return this.delegate(false).findMany(args);
+  }
+
+  /**
+   * Batched lookup by a set of ids using a single `IN` query instead of
+   * issuing one query per id.
+   */
+  findManyByIds(
+    ids: readonly unknown[],
+    options: { select?: Record<string, unknown>; include?: Record<string, unknown> } = {},
+  ): Promise<T[]> {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.delegate(false).findMany({
+      where: { id: { in: [...ids] } },
+      ...options,
+    });
   }
 }
 
 /** Factory for building a repository bound to a named Prisma model delegate. */
-export function createRepository<T>(delegateName: string): PrismaRepository<T> {
-  return new PrismaRepository<T>(delegateName);
+export function createRepository<T>(
+  delegateName: string,
+  clientProvider?: () => PrismaReadReplicaClient,
+): PrismaRepository<T> {
+  return new PrismaRepository<T>(delegateName, clientProvider);
+}
+
+/**
+ * Batched relation loader: given a list of parent records and a relation name,
+ * resolves all related children in a single query keyed by parent id, instead
+ * of one query per parent (N+1).
+ */
+export async function batchLoadRelations<TParent extends { id: unknown }, TChild>(params: {
+  parents: readonly TParent[];
+  repository: PrismaRepository<TChild>;
+  foreignKey: string;
+  select?: Record<string, unknown>;
+  include?: Record<string, unknown>;
+}): Promise<Map<unknown, TChild[]>> {
+  const { parents, repository, foreignKey, select, include } = params;
+  const grouped = new Map<unknown, TChild[]>();
+  if (parents.length === 0) {
+    return grouped;
+  }
+  const parentIds = parents.map((p) => p.id);
+  const children = await repository.findManyByIds(parentIds, { select, include });
+  for (const child of children) {
+    const key = (child as unknown as Record<string, unknown>)[foreignKey];
+    const list = grouped.get(key) ?? [];
+    list.push(child);
+    grouped.set(key, list);
+  }
+  return grouped;
 }
 
 /**
@@ -163,5 +321,5 @@ export function createRepository<T>(delegateName: string): PrismaRepository<T> {
  * do not go through a repository.
  */
 export function withTransaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
-  return prismaSingleton.transaction(fn);
+  return getDefaultPrismaClient().transaction(fn);
 }

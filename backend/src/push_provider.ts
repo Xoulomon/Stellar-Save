@@ -23,6 +23,35 @@ export interface PushProvider {
   invalidateToken(deviceToken: string): Promise<void>;
 }
 
+/**
+ * Minimal notification-provider surface that the notification service depends
+ * on. `PushProvider` adapters are bridged to this shape via
+ * `createPushNotificationProvider` so the service never talks to push SDKs
+ * directly.
+ */
+export interface PushNotificationProvider {
+  readonly name: string;
+  send(deviceToken: string, payload: PushPayload): Promise<string>;
+  sendBatch(deviceTokens: string[], payload: PushPayload): Promise<string[]>;
+  invalidateToken(deviceToken: string): Promise<void>;
+}
+
+/**
+ * Adapt any `PushProvider` implementation (Firebase, OneSignal, Noop, or a
+ * fake in tests) to the notification provider interface without altering its
+ * behavior.
+ */
+export function createPushNotificationProvider(
+  provider: PushProvider
+): PushNotificationProvider {
+  return {
+    name: provider.name,
+    send: (deviceToken, payload) => provider.send(deviceToken, payload),
+    sendBatch: (deviceTokens, payload) => provider.sendBatch(deviceTokens, payload),
+    invalidateToken: (deviceToken) => provider.invalidateToken(deviceToken),
+  };
+}
+
 export interface PushProviderConfig {
   firebase?: { projectId?: string; serviceAccount?: string };
   oneSignal?: { appId?: string; apiKey?: string };

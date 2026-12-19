@@ -1,5 +1,5 @@
 import { paginateArray } from '../../lib/pagination';
-import { mockGroups, mockMembers, mockTransactions } from '../../mock_data';
+import { mockGroups, mockMembers, mockTransactions } from '../../fixtures/mock_data';
 
 import type { OffsetParams } from '../../lib/pagination';
 import type { Member } from '../../models';

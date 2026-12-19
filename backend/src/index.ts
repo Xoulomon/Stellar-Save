@@ -6,6 +6,10 @@ import { errorMiddleware, notFoundMiddleware } from './middleware/error';
 import { bootstrapKeys } from './key_rotation_service';
 import { rateLimiter } from './rate_limiter';
 import { cacheService } from './cacheMiddleware';
+import { notificationsModule } from './modules/notifications';
+import { analyticsModule } from './modules/analytics';
+import { usersModule } from './modules/users';
+import { groupsModule } from './modules/groups';
 
 const PORT = config.port;
 
@@ -45,7 +49,12 @@ export async function start(
   await rateLimiter.init();
   await cacheService.init();
 
-  // ...existing service bootstrap logic...
+  // Domain modules are registered in dependency order: users and groups first,
+  // then notifications and analytics which depend on them.
+  await usersModule.init();
+  await groupsModule.init();
+  await notificationsModule.init();
+  await analyticsModule.init();
 
   for (const hook of buildShutdownHooks()) {
     coordinator.register(hook);
@@ -84,5 +93,14 @@ bootstrap().catch((error: unknown) => {
   logger.error('backend service failed to start', { error });
   process.exit(1);
 });
+
+/**
+ * Builds the ordered cross-cutting middleware chain.
+ * Order matters: correlation/request ID first, then route handlers,
+ * then the not-found handler, and finally the single central error handler.
+ */
+export function buildMiddlewareChain(routeHandlers: RequestHandler[] = []): RequestHandler[] {
+  return [requestId, ...routeHandlers, notFoundMiddleware, errorMiddleware];
+}
 
 export { start, requestId, errorMiddleware, notFoundMiddleware, rateLimiter, cacheService };

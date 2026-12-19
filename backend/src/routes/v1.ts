@@ -1,17 +1,22 @@
 import { Router } from 'express';
 import { format as fastCsvFormat } from 'fast-csv';
 
-import { AdminService } from '../admin_service';
+import { AdminService } from '../modules/users/admin_service';
 import {
   createAnalyticsMiddlewareStack,
   createAnalyticsCacheMiddleware,
-} from '../analytics_middleware';
-import { apiKeyAuthMiddleware, recordApiUsage } from '../rate_limiter';
-import { apiKeyService } from '../api_key_service';
+} from '../modules/analytics/analytics_middleware';
+import { apiKeyAuthMiddleware, recordApiUsage } from '../modules/users/api_key_rate_limiter';
+import { apiKeyService } from '../modules/users/api_key_service';
 import { cacheService } from '../cacheMiddleware';
 import { config } from '../config';
 import { toContractEventDTO } from '../dto';
-import { AppError } from '../lib/errors';
+import {
+  AppError,
+  BadRequestError,
+  NotFoundError,
+  ValidationError,
+} from '../lib/errors';
 import { parseOffsetParams, paginate, paginateArray } from '../lib/pagination';
 import {
   createEnvelope,
@@ -24,10 +29,10 @@ import { adminAuthMiddleware } from '../modules/auth/auth_middleware';
 import { readinessCheckCache } from '../redis';
 import { createGovernanceRouter } from './governance';
 import { createInsuranceRouter } from './insurance';
-import { createNotificationRouter } from './notifications';
+import { createNotificationRouter } from '../modules/notifications/notifications';
 import { createSseRouter } from './sse';
 
-import type { AnalyticsService } from '../analytics_service';
+import type { AnalyticsService } from '../modules/analytics/analytics_service';
 import type { BackupMonitor } from '../backup_monitor';
 import type { BackupRestoreDrill } from '../backup_restore_drill';
 import type { BackupScheduler } from '../backup_scheduler';
@@ -93,7 +98,7 @@ export function createV1Router(services: V1Services): Router {
         res.json(createEnvelope(stats));
       } catch (error) {
         logger.error('Error fetching groups overview stats', { error: String(error) });
-        next(new AppError('STATS_FETCH_FAILED', 'Failed to fetch group statistics', 500));
+        next(new AppError('STATS_FETCH_FAILED', 'Failed to fetch group statistics', 500, { cause: error }));
       }
     }
   );
@@ -119,7 +124,7 @@ export function createV1Router(services: V1Services): Router {
       res.json(createEnvelope(await searchService.globalSearch(q)));
     } catch (error) {
       logger.error('Search failed', { error: String(error) });
-      next(new AppError('SEARCH_FAILED', 'Search failed', 500));
+      next(new AppError('SEARCH_FAILED', 'Search failed', 500, { cause: error }));
     }
   });
 
@@ -134,7 +139,7 @@ export function createV1Router(services: V1Services): Router {
         res.json(createEnvelope(await searchService.autocomplete(q)));
       } catch (error) {
         logger.error('Autocomplete failed', { error: String(error) });
-        next(new AppError('SEARCH_FAILED', 'Autocomplete failed', 500));
+        next(new AppError('SEARCH_FAILED', 'Autocomplete failed', 500, { cause: error }));
       }
     }
   );
@@ -187,7 +192,11 @@ export function createV1Router(services: V1Services): Router {
       },
     };
 
-    res.status(up ? 200 : 503).json(up ? createEnvelope(payload) : errorEnvelope(payload));
+    res.status(up ? 200 : 503).json(
+      up
+        ? createEnvelope(payload)
+        : errorEnvelope('SERVICE_UNAVAILABLE', 'One or more dependencies are not ready', { dependencies: payload.dependencies })
+    );
   });
 
   // Export
@@ -205,16 +214,16 @@ export function createV1Router(services: V1Services): Router {
   router.get('/export/:jobId', validateParams(schemas.jobIdParam), (req, res, next) => {
     const { jobId } = req.params;
     const job = exportService.getJob(jobId);
-    if (!job) return next(new AppError('NOT_FOUND', 'Job not found', 404));
+    if (!job) return next(new NotFoundError('Job not found'));
     res.json(createEnvelope(job));
   });
 
   router.get('/export/:jobId/download', validateParams(schemas.jobIdParam), (req, res, next) => {
     const { jobId } = req.params;
     const job = exportService.getJob(jobId);
-    if (!job) return next(new AppError('NOT_FOUND', 'Job not found', 404));
+    if (!job) return next(new NotFoundError('Job not found'));
     if (job.status !== 'completed')
-      return next(new AppError('JOB_NOT_COMPLETE', 'Job is not completed yet', 400));
+      return next(new BadRequestError('Job is not completed yet', 'JOB_NOT_COMPLETE'));
     res.json(createEnvelope({ url: job.fileUrl }));
   });
 
@@ -244,14 +253,14 @@ export function createV1Router(services: V1Services): Router {
 
   router.post('/backup/alerts/:alertId/acknowledge', (req, res, next) => {
     const ok = backupMonitor.acknowledge(req.params.alertId);
-    if (!ok) return next(new AppError('NOT_FOUND', 'Alert not found', 404));
+    if (!ok) return next(new NotFoundError('Alert not found'));
     res.json(createEnvelope({ acknowledged: true }));
   });
 
   router.get('/backup/:jobId', validateParams(schemas.jobIdParam), (req, res, next) => {
     const { jobId } = req.params;
     const job = backupService.getJob(jobId);
-    if (!job) return next(new AppError('NOT_FOUND', 'Backup job not found', 404));
+    if (!job) return next(new NotFoundError('Backup job not found'));
     res.json(createEnvelope(job));
   });
 
@@ -265,7 +274,7 @@ export function createV1Router(services: V1Services): Router {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       logger.error('Backup restore failed', { error: message });
-      next(new AppError('RESTORE_FAILED', message, 400));
+      next(new BadRequestError(message, 'RESTORE_FAILED'));
     }
   });
 
@@ -275,7 +284,7 @@ export function createV1Router(services: V1Services): Router {
     (req, res, next) => {
       const { alertId } = req.params;
       const ok = backupMonitor.acknowledge(alertId);
-      if (!ok) return next(new AppError('NOT_FOUND', 'Alert not found', 404));
+      if (!ok) return next(new NotFoundError('Alert not found'));
       res.json(createEnvelope({ acknowledged: true }));
     }
   );
@@ -286,7 +295,7 @@ export function createV1Router(services: V1Services): Router {
     (req, res, next) => {
       const { alertId } = req.params;
       const ok = backupRestoreDrill.acknowledge(alertId);
-      if (!ok) return next(new AppError('NOT_FOUND', 'Alert not found', 404));
+      if (!ok) return next(new NotFoundError('Alert not found'));
       res.json(createEnvelope({ acknowledged: true }));
     }
   );
@@ -407,11 +416,11 @@ export function createV1Router(services: V1Services): Router {
         const targetDate = date ? new Date(date) : new Date();
         const stats = await analyticsService.getPlatformStats(targetDate);
         if (!stats)
-          return next(new AppError('NOT_FOUND', 'No analytics data available for this date', 404));
+          return next(new NotFoundError('No analytics data available for this date'));
         res.json(createEnvelope(stats));
       } catch (error) {
         logger.error('Error fetching platform stats', { error: String(error) });
-        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch platform statistics', 500));
+        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch platform statistics', 500, { cause: error }));
       }
     }
   );
@@ -424,7 +433,7 @@ export function createV1Router(services: V1Services): Router {
       try {
         const { startDate, endDate } = req.query;
         if (!startDate || !endDate)
-          return next(new AppError('VALIDATION_ERROR', 'startDate and endDate are required', 400));
+          return next(new ValidationError('startDate and endDate are required'));
         const pageParams = parseOffsetParams(req.query, { limit: 30 });
         const trends = await analyticsService.getPlatformTrends(
           new Date(startDate as string),
@@ -458,11 +467,11 @@ export function createV1Router(services: V1Services): Router {
         const targetDate = date ? new Date(date) : new Date();
         const stats = await analyticsService.getUserStats(userId, targetDate);
         if (!stats)
-          return next(new AppError('NOT_FOUND', 'No analytics data available for this user', 404));
+          return next(new NotFoundError('No analytics data available for this user'));
         res.json(createEnvelope(stats));
       } catch (error) {
         logger.error('Error fetching user stats', { error: String(error) });
-        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch user statistics', 500));
+        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch user statistics', 500, { cause: error }));
       }
     }
   );
@@ -480,11 +489,11 @@ export function createV1Router(services: V1Services): Router {
         const targetDate = date ? new Date(date) : new Date();
         const stats = await analyticsService.getGroupStats(groupId, targetDate);
         if (!stats)
-          return next(new AppError('NOT_FOUND', 'No analytics data available for this group', 404));
+          return next(new NotFoundError('No analytics data available for this group'));
         res.json(createEnvelope(stats));
       } catch (error) {
         logger.error('Error fetching group stats', { error: String(error) });
-        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch group statistics', 500));
+        next(new AppError('ANALYTICS_FETCH_FAILED', 'Failed to fetch group statistics', 500, { cause: error }));
       }
     }
   );
@@ -629,8 +638,8 @@ export function createV1Router(services: V1Services): Router {
     async (req, res) => {
       const { address } = req.params;
 
-      // Delay loading mock data to keep startup fast
-      const { mockTransactions } = await import('../mock_data');
+      // Delay loading fixture data to keep startup fast
+      const { mockTransactions } = await import('../fixtures/mock_data');
 
       const transactions = mockTransactions
         .filter((t) => t.memberAddress === address)
@@ -702,11 +711,11 @@ export function createV1Router(services: V1Services): Router {
         const { id } = req.params;
         const { updates, adminId } = req.body;
         const updated = adminService.updateUser(id, updates, adminId);
-        if (!updated) return next(new AppError('NOT_FOUND', 'User not found', 404));
+        if (!updated) return next(new NotFoundError('User not found'));
         res.json(createEnvelope(updated));
       } catch (error) {
         logger.error('Failed to update user', { error: String(error) });
-        next(new AppError('ADMIN_UPDATE_FAILED', 'Failed to update user', 500));
+        next(new AppError('ADMIN_UPDATE_FAILED', 'Failed to update user', 500, { cause: error }));
       }
     }
   );
@@ -721,11 +730,11 @@ export function createV1Router(services: V1Services): Router {
         const { id } = req.params;
         const { adminId } = req.body;
         const deleted = adminService.deleteUser(id, adminId);
-        if (!deleted) return next(new AppError('NOT_FOUND', 'User not found', 404));
+        if (!deleted) return next(new NotFoundError('User not found'));
         res.json(createEnvelope({ message: 'User deleted successfully' }));
       } catch (error) {
         logger.error('Failed to delete user', { error: String(error) });
-        next(new AppError('ADMIN_DELETE_FAILED', 'Failed to delete user', 500));
+        next(new AppError('ADMIN_DELETE_FAILED', 'Failed to delete user', 500, { cause: error }));
       }
     }
   );
@@ -733,7 +742,7 @@ export function createV1Router(services: V1Services): Router {
   router.get('/admin/groups', adminAuthMiddleware, async (req, res, next) => {
     try {
       const pageParams = parseOffsetParams(req.query, { limit: 20 });
-      const { mockGroups } = await import('../mock_data');
+      const { mockGroups } = await import('../fixtures/mock_data');
       res.json(createEnvelopeWithPagination(paginateArray(mockGroups, pageParams)));
     } catch (error) {
       logger.error('Failed to fetch groups', { error: String(error) });
@@ -750,16 +759,16 @@ export function createV1Router(services: V1Services): Router {
       try {
         const { id } = req.params;
         const { flagged, adminId } = req.body;
-        const { mockGroups } = await import('../mock_data');
+        const { mockGroups } = await import('../fixtures/mock_data');
         const group = (mockGroups as Array<{ id: string; [key: string]: unknown }>).find(
           (g) => g.id === id
         );
-        if (!group) return next(new AppError('NOT_FOUND', 'Group not found', 404));
+        if (!group) return next(new NotFoundError('Group not found'));
         adminService.logAction(adminId, 'FLAG_GROUP', id, 'Group', { flagged });
         res.json(createEnvelope({ ...group, flagged }));
       } catch (error) {
         logger.error('Failed to flag group', { error: String(error) });
-        next(new AppError('ADMIN_UPDATE_FAILED', 'Failed to flag group', 500));
+        next(new AppError('ADMIN_UPDATE_FAILED', 'Failed to flag group', 500, { cause: error }));
       }
     }
   );
@@ -869,7 +878,7 @@ export function createV1Router(services: V1Services): Router {
         );
       } catch (error) {
         logger.error('Failed to fetch public groups', { error: String(error) });
-        next(new AppError('FETCH_FAILED', 'Failed to fetch groups', 500));
+        next(new AppError('FETCH_FAILED', 'Failed to fetch groups', 500, { cause: error }));
       }
     }
   );
@@ -891,7 +900,7 @@ export function createV1Router(services: V1Services): Router {
         res.json(createEnvelope(stats));
       } catch (error) {
         logger.error('Failed to fetch public stats', { error: String(error) });
-        next(new AppError('FETCH_FAILED', 'Failed to fetch statistics', 500));
+        next(new AppError('FETCH_FAILED', 'Failed to fetch statistics', 500, { cause: error }));
       }
     }
   );

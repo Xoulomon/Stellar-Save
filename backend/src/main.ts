@@ -6,13 +6,16 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
-import { logger } from './logger';
+import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware } from './middleware/errorMiddleware';
 import { notFoundMiddleware } from './middleware/notFoundMiddleware';
+import { validationMiddleware } from './middleware/validationMiddleware';
 import docsRouter from './docs';
 import { rateLimiter } from './rate_limiter';
 import { cacheService } from './cacheMiddleware';
+import { ShutdownCoordinator, registerSignalHandlers } from './graceful_shutdown';
+import { registerHealthRoutes } from './health';
 
 async function bootstrap() {
   // Validate configuration on startup (fails fast if misconfigured)
@@ -26,7 +29,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   // Request-ID propagation: assign/propagate a request id for every request
-  // so it can be included in logs and error responses.
+  // so it can be included in logs and error responses. Registered before all
+  // routes so the correlation ID is available to the logger context.
   app.use(requestId);
 
   // Unified rate limiter (Redis-backed) applied to all API traffic.
@@ -37,10 +41,11 @@ async function bootstrap() {
 
   app.use(docsRouter);
 
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
+  // Schema validation at the boundary (replaces ad hoc ValidationPipe usage).
+  app.use(validationMiddleware);
   app.enableCors();
 
-  // Consolidated error handling middleware (mounted after routes are resolved).
+  // Consolidated error handling middleware (mounted last, after routes).
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
 
@@ -62,6 +67,10 @@ async function bootstrap() {
       error: err instanceof Error ? err.message : String(err),
     });
   }
+
+  // Ensure the Nest application itself is closed as part of the drain so
+  // in-flight requests finish and resources are released cleanly.
+  coordinator.registerApp(app);
 
   try {
     const wsGateway = app.get('WebSocketGateway', { strict: false });
@@ -108,6 +117,17 @@ async function bootstrap() {
     environment: config.nodeEnv,
     network: config.stellar.network,
   });
+
+  return { app, coordinator };
 }
 
-bootstrap();
+if (require.main === module) {
+  bootstrap().catch((err) => {
+    logger.error('Fatal error during startup', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    process.exit(1);
+  });
+}
+
+export { bootstrap };

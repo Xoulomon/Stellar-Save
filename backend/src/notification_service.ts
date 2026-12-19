@@ -1,18 +1,36 @@
 import sgMail from '@sendgrid/mail';
 
-import { config } from './config';
-import { logger } from './logger';
-import { prisma } from './prisma_client';
-import { createPushProvider } from './push_provider';
+import { config } from '../../config';
+import { logger } from '../../logger';
+import { prisma } from '../../prisma_client';
+import { createPushProvider } from '../../push_provider';
 import { runInTransaction } from './transaction';
 
-import type { PushProvider } from './push_provider';
+import type { PushProvider } from '../../push_provider';
 
-interface TemplateRecord {
+export interface TemplateRecord {
   templateType: 'email' | 'push';
   subject?: string | null;
   htmlContent: string;
   textContent: string;
+}
+
+export interface RenderedTemplate {
+  subject: string;
+  htmlContent: string;
+  textContent: string;
+}
+
+/**
+ * Isolates template lookup and rendering from notification sending logic.
+ */
+export interface TemplateManager {
+  getTemplate(templateId: string, type: TemplateRecord['templateType']): Promise<TemplateRecord>;
+  render(template: string, data: Record<string, unknown>): string;
+}
+
+export function renderSharedTemplate(template: string, data: Record<string, unknown>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_placeholder, key: string) => String(data[key] ?? ''));
 }
 
 function resolveTemplate(
@@ -26,8 +44,144 @@ function resolveTemplate(
   return template;
 }
 
-function renderSharedTemplate(template: string, data: Record<string, unknown>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_placeholder, key: string) => String(data[key] ?? ''));
+/**
+ * DB-backed template manager (default production implementation).
+ */
+export class DbTemplateManager implements TemplateManager {
+  constructor(private readonly db: NotificationDb) {}
+
+  async getTemplate(
+    templateId: string,
+    type: TemplateRecord['templateType']
+  ): Promise<TemplateRecord> {
+    const template = await this.db.notificationTemplate.findUnique({
+      where: { templateKey: templateId },
+    });
+    return resolveTemplate(template as TemplateRecord | null, type, templateId);
+  }
+
+  render(template: string, data: Record<string, unknown>): string {
+    return renderSharedTemplate(template, data);
+  }
+}
+
+/**
+ * In-memory template manager intended for tests.
+ */
+export class InMemoryTemplateManager implements TemplateManager {
+  private readonly templates = new Map<string, TemplateRecord>();
+
+  constructor(initial: Record<string, TemplateRecord> = {}) {
+    for (const [key, record] of Object.entries(initial)) {
+      this.templates.set(key, record);
+    }
+  }
+
+  setTemplate(templateId: string, record: TemplateRecord): void {
+    this.templates.set(templateId, record);
+  }
+
+  async getTemplate(
+    templateId: string,
+    type: TemplateRecord['templateType']
+  ): Promise<TemplateRecord> {
+    return resolveTemplate(this.templates.get(templateId) ?? null, type, templateId);
+  }
+
+  render(template: string, data: Record<string, unknown>): string {
+    return renderSharedTemplate(template, data);
+  }
+}
+
+/**
+ * Channel-agnostic notification provider abstraction.
+ */
+export interface NotificationProvider {
+  readonly channel: 'email' | 'push';
+  readonly name: string;
+  send(recipient: string, payload: ProviderPayload): Promise<string>;
+}
+
+export interface ProviderPayload {
+  subject?: string;
+  title?: string;
+  body?: string;
+  html?: string;
+  text?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface EmailProviderConfig {
+  apiKey: string;
+  fromEmail: string;
+  replyTo?: string;
+}
+
+export interface EmailProviderDeps {
+  config: EmailProviderConfig;
+  log: NonNullable<NotificationServiceDeps['logger']>;
+}
+
+/**
+ * Email provider adapter wrapping SendGrid.
+ */
+export class EmailProvider implements NotificationProvider {
+  readonly channel = 'email' as const;
+  readonly name = 'sendgrid';
+  private readonly apiKey: string;
+  private readonly emailConfig: EmailProviderConfig;
+  private readonly log: NonNullable<NotificationServiceDeps['logger']>;
+
+  constructor(deps: EmailProviderDeps) {
+    this.apiKey = deps.config.apiKey;
+    this.emailConfig = deps.config;
+    this.log = deps.log;
+    if (this.apiKey) {
+      sgMail.setApiKey(this.apiKey);
+    }
+  }
+
+  isConfigured(): boolean {
+    return !!this.apiKey;
+  }
+
+  async send(recipient: string, payload: ProviderPayload): Promise<string> {
+    if (!this.apiKey) {
+      this.log.warn('SendGrid API key not configured. Email would be sent to:', recipient);
+      return 'no-provider';
+    }
+
+    const [response] = await sgMail.send({
+      to: recipient,
+      from: this.emailConfig.fromEmail,
+      subject: payload.subject ?? '',
+      html: payload.html ?? '',
+      text: payload.text ?? '',
+      replyTo: this.emailConfig.replyTo,
+    });
+
+    return response.headers['x-message-id'] || 'sent';
+  }
+}
+
+/**
+ * Push provider adapter wrapping the existing PushProvider.
+ */
+export class PushNotificationProvider implements NotificationProvider {
+  readonly channel = 'push' as const;
+  readonly name: string;
+
+  constructor(private readonly pushProvider: PushProvider) {
+    this.name = pushProvider.name;
+  }
+
+  async send(recipient: string, payload: ProviderPayload): Promise<string> {
+    return this.pushProvider.send(recipient, {
+      title: payload.title ?? '',
+      body: payload.body ?? '',
+      data: payload.data ?? {},
+    });
+  }
 }
 
 /**
@@ -61,13 +215,15 @@ export interface NotificationServiceDeps {
     debug: (...args: unknown[]) => void;
   };
   pushProvider?: PushProvider;
+  emailProvider?: NotificationProvider;
+  pushNotificationProvider?: NotificationProvider;
+  templateManager?: TemplateManager;
 }
 
 export class NotificationService {
-  private sendgridApiKey: string;
-  private readonly emailConfig: NonNullable<NotificationServiceDeps['config']>['sendgrid'];
-  private notificationProvidersEnabled: boolean;
-  private readonly pushProvider: PushProvider;
+  private readonly emailProvider: NotificationProvider;
+  private readonly pushNotificationProvider: NotificationProvider;
+  private readonly templateManager: TemplateManager;
   private readonly db: NotificationDb;
   private readonly log: NonNullable<NotificationServiceDeps['logger']>;
 
@@ -81,15 +237,12 @@ export class NotificationService {
     this.db = resolvedDeps.db;
     this.log = resolvedDeps.logger;
 
-    this.sendgridApiKey = resolvedDeps.config.sendgrid.apiKey;
-    this.emailConfig = resolvedDeps.config.sendgrid;
-    if (this.sendgridApiKey) {
-      sgMail.setApiKey(this.sendgridApiKey);
-    }
+    this.emailProvider =
+      deps?.emailProvider ?? new EmailProvider({ config: resolvedDeps.config.sendgrid, log: this.log });
 
     const pushConfig = resolvedDeps.config.push;
     const oneSignal = 'onesignal' in pushConfig ? pushConfig.onesignal : pushConfig.oneSignal;
-    this.pushProvider =
+    const pushProvider =
       deps?.pushProvider ??
       createPushProvider(
         {
@@ -98,7 +251,10 @@ export class NotificationService {
         },
         this.log
       );
-    this.notificationProvidersEnabled = !!this.sendgridApiKey || this.pushProvider.name !== 'noop';
+    this.pushNotificationProvider =
+      deps?.pushNotificationProvider ?? new PushNotificationProvider(pushProvider);
+
+    this.templateManager = deps?.templateManager ?? new DbTemplateManager(this.db);
   }
 
   /**
@@ -111,33 +267,24 @@ export class NotificationService {
     subject: string
   ): Promise<string> {
     try {
-      // Get template from database
-      const template = await this.db.notificationTemplate.findUnique({
-        where: { templateKey: templateId },
-      });
-
-      const resolved = resolveTemplate(template as TemplateRecord | null, 'email', templateId);
+      const resolved = await this.templateManager.getTemplate(templateId, 'email');
 
       // Render template with data via shared template layer
       const htmlContent = renderSharedTemplate(resolved.htmlContent, templateData);
       const finalSubject = renderSharedTemplate(subject || resolved.subject || '', templateData);
 
       if (!this.sendgridApiKey) {
-        this.log.warn('SendGrid API key not configured. Email would be sent to:', to);
+        this.log.warn('SendGrid API key not configured; email not sent', { templateId });
         return 'no-provider';
       }
 
-      const [response] = await sgMail.send({
-        to,
-        from: this.emailConfig.fromEmail,
+      const messageId = await this.emailProvider.send(to, {
         subject: finalSubject,
         html: htmlContent,
-        text: renderSharedTemplate(resolved.textContent, templateData),
-        replyTo: this.emailConfig.replyTo,
+        text: textContent,
       });
-      const messageId = response.headers['x-message-id'] || 'sent';
 
-      this.log.info(`Email sent to ${to}`, { templateId, messageId });
+      this.log.info('Email sent', { templateId, messageId });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -154,7 +301,7 @@ export class NotificationService {
 
       return messageId;
     } catch (error) {
-      this.log.error('Failed to send email notification', { templateId, to, error });
+      this.log.error('Failed to send email notification', { templateId, error });
 
       // Record failed notification
       await this.recordNotification({
@@ -184,23 +331,19 @@ export class NotificationService {
     body: string
   ): Promise<string> {
     try {
-      const template = await this.db.notificationTemplate.findUnique({
-        where: { templateKey: templateId },
-      });
+      const resolved = await this.templateManager.getTemplate(templateId, 'push');
 
-      const resolved = resolveTemplate(template as TemplateRecord | null, 'push', templateId);
+      const renderedContent = this.templateManager.render(resolved.htmlContent, templateData);
+      const finalTitle = this.templateManager.render(title, templateData);
+      const finalBody = this.templateManager.render(body, templateData);
 
-      const renderedContent = renderSharedTemplate(resolved.htmlContent, templateData);
-      const finalTitle = renderSharedTemplate(title, templateData);
-      const finalBody = renderSharedTemplate(body, templateData);
-
-      const messageId = await this.pushProvider.send(deviceToken, {
+      const messageId = await this.pushNotificationProvider.send(deviceToken, {
         title: finalTitle,
         body: finalBody,
         data: { templateId, ...templateData },
       });
 
-      this.log.info(`Push notification sent to ${deviceToken}`, { templateId, messageId });
+      this.log.info('Push notification sent', { templateId, messageId });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -216,7 +359,7 @@ export class NotificationService {
 
       return messageId;
     } catch (error) {
-      this.log.error('Failed to send push notification', { templateId, deviceToken, error });
+      this.log.error('Failed to send push notification', { templateId, error });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -257,7 +400,8 @@ export class NotificationService {
       },
     });
 
-    this.log.info(`Notification queued: ${notificationQueue.id}`, {
+    this.log.info('Notification queued', {
+      notificationId: notificationQueue.id,
       userId,
       templateKey,
       notificationType,
@@ -314,7 +458,7 @@ export class NotificationService {
           });
           processedCount += 1;
         } catch (error) {
-          this.log.error(`Failed to process notification ${notification.id}`, error);
+          this.log.error('Failed to process notification', { notificationId: notification.id, error });
           await this.db.notificationQueue.update({
             where: { id: notification.id },
             data: { status: 'failed' },
@@ -395,7 +539,7 @@ export class NotificationService {
       return deleted;
     });
 
-    this.log.info(`Cleaned up ${result.count} old notifications`);
+    this.log.info('Cleaned up old notifications', { count: result.count });
     return result.count;
   }
 }

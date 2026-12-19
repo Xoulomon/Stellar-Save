@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import { Button } from './Button';
 
 interface GroupCardActionsProps {
@@ -7,7 +9,7 @@ interface GroupCardActionsProps {
   groupName?: string;
 }
 
-export function GroupCardActions({ onViewDetails, onJoin, groupName }: GroupCardActionsProps) {
+export const GroupCardActions = memo(function GroupCardActions({ onViewDetails, onJoin, groupName }: GroupCardActionsProps) {
   const label = groupName ? ` ${groupName}` : '';
 
   return (
@@ -40,4 +42,4 @@ export function GroupCardActions({ onViewDetails, onJoin, groupName }: GroupCard
       )}
     </div>
   );
-}
+});

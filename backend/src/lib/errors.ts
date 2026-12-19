@@ -1,6 +1,3 @@
-Looking at the current `backend/src/lib/errors.ts`, there are no direct `process.env` reads in this file. However, to satisfy the requirement of centralizing configuration and removing scattered `process.env` usage, I'll add a `CONFIG_ERROR` code and a `ConfigError` class that can be used by the config module for fail-fast validation errors, and ensure the file is aligned with the centralized config approach.
-
-```ts
 /**
  * Typed application error hierarchy.
  *
@@ -128,6 +125,12 @@ export class UpstreamError extends AppError {
 export class ConfigError extends AppError {
   constructor(message = 'Invalid configuration', details?: unknown) {
     super(message, HTTP_STATUS_BY_CODE.CONFIG_ERROR, 'CONFIG_ERROR', details);
+  }
+}
+
+export class InternalError extends AppError {
+  constructor(message = 'Internal server error', details?: unknown) {
+    super(message, HTTP_STATUS_BY_CODE.INTERNAL_ERROR, 'INTERNAL_ERROR', details);
   }
 }
 

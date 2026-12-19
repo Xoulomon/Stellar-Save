@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 
-import { statusCodeOf, toEnvelope } from './errors';
+import { AppError, statusCodeOf, toEnvelope } from './errors';
+import { logger } from './logger';
 import { attachCorrelationId, getCorrelationId } from './requestContext';
 import { config } from '../config';
 
@@ -42,6 +43,19 @@ export function errorMiddleware(
   applyCorrelationHeaders(res, correlationId);
   const envelope = toEnvelope(err, correlationId);
   const statusCode = statusCodeOf(err);
+
+  if (!(err instanceof AppError) || statusCode >= 500) {
+    logger.error('Unhandled request error', {
+      correlationId,
+      method: req.method,
+      path: req.path,
+      statusCode,
+      code: envelope.code,
+      error: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+    });
+  }
+
   res.status(statusCode).json({ error: envelope });
 }
 
@@ -49,11 +63,8 @@ export function notFoundMiddleware(req: Request, res: Response): void {
   const correlationId = resolveCorrelationId(req, res);
   applyCorrelationHeaders(res, correlationId);
   res.status(404).json({
-    error: errorEnvelope(
-      {
-        code: 'NOT_FOUND',
-        message: `Route ${req.method} ${req.path} not found`,
-      },
+    error: toEnvelope(
+      new AppError('NOT_FOUND', `Route ${req.method} ${req.path} not found`, 404),
       correlationId
     ),
   });

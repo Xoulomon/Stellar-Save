@@ -28,5 +28,11 @@ module.exports = {
       lines: 85,
       statements: 85,
     },
+    './src/auth_service.ts': {
+      lines: 85,
+      functions: 85,
+      branches: 85,
+      statements: 85,
+    },
   },
 };

@@ -5,7 +5,9 @@ import { AppError } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
 import { logger } from '../logger';
 import { runInTransaction } from '../lib/transaction';
-import { UserPreferenceManager } from '../user_preference_manager';
+import { UserPreferenceManager } from '../modules/users/user_preference_manager';
+import { validateBody } from '../middleware/validate';
+import { updatePreferencesSchema } from '../dto';
 
 import type { AuthenticatedRequest } from '../modules/auth/auth_middleware';
 import type { NextFunction } from 'express';
@@ -75,7 +77,6 @@ export function createUserRouter(): Router {
     async (req: AuthenticatedRequest, res, next: NextFunction) => {
       try {
         const { page, limit } = parsePagination(req.query as Record<string, unknown>);
-        const { UserPreferenceManager } = await import('../user_preference_manager');
         const { items, total } = await UserPreferenceManager.getPreferenceHistory(
           req.walletAddress!,
           { page, limit }
@@ -97,6 +98,7 @@ export function createUserRouter(): Router {
   router.put(
     '/:walletAddress/preferences',
     requireSelf,
+    validateBody(updatePreferencesSchema),
     async (req: AuthenticatedRequest, res, next: NextFunction) => {
       try {
         const updated = await runInTransaction(async (tx) => {
@@ -105,7 +107,11 @@ export function createUserRouter(): Router {
         return res.json({ message: 'Preferences updated', preferences: updated });
       } catch (error) {
         logger.error('Error updating user preferences', { error: String(error) });
-        return next(new AppError('PREFERENCES_UPDATE_FAILED', 'Failed to update preferences', 500));
+        return next(
+          new AppError('PREFERENCES_UPDATE_FAILED', 'Failed to update preferences', 500, {
+            cause: error,
+          })
+        );
       }
     }
   );

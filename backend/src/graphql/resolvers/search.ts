@@ -1,4 +1,4 @@
-import { mockGroups, mockMembers, mockTransactions } from '../../mock_data';
+import { mockGroups, mockMembers, mockTransactions } from '../../fixtures/mock_data';
 
 export const searchResolvers = {
   Query: {

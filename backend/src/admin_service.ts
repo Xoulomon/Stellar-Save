@@ -1,4 +1,4 @@
-import { mockMembers, mockGroups, mockTransactions, mockAuditLogs } from './mock_data';
+import { mockMembers, mockGroups, mockTransactions, mockAuditLogs } from './fixtures/mock_data';
 import { runInTransaction } from './db';
 import { config } from './config';
 

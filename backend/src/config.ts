@@ -15,6 +15,7 @@
  * See backend/docs/environment-configuration.md for the environment-variable matrix.
  */
 
+import { Injectable, InjectionToken, Provider } from '@nestjs/common';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
@@ -596,12 +597,86 @@ Object.defineProperty(builtConfig.admin, 'secret', {
 export const config: Config = deepFreeze(builtConfig);
 
 /**
- * Updates a sensitive secret in memory (e.g. when pulled from AWS Secrets Manager)
- * without directly mutating process.env.
+ * Injection token for the validated configuration object.
  *
- * Note: `DB_PASSWORD` is intentionally not supported here. It is only consumed
- * once at startup to construct `database.url`; mutating it afterwards would have
- * no effect on the already-built connection string.
+ * Prefer injecting `ConfigService` (or this token) over importing the
+ * module-level `config` singleton so that services can be unit-tested with a
+ * mocked configuration.
+ */
+export const CONFIG_TOKEN = Symbol('STELLAR_SAVE_CONFIG');
+
+/**
+ * Injectable wrapper around the validated configuration.
+ *
+ * Instances are created by the DI container (see `configProvider`), which keeps
+ * configuration out of module-level singletons and makes it trivial to inject a
+ * mock in tests.
+ */
+@Injectable()
+export class ConfigService {
+  constructor(private readonly config: Config) {}
+
+  /** Returns the full validated configuration object. */
+  get all(): Config {
+    return this.config;
+  }
+
+  /** Returns a top-level configuration group, e.g. `get('database')`. */
+  get<K extends keyof Config>(key: K): Config[K] {
+    return this.config[key];
+  }
+
+  /**
+   * Updates a sensitive secret in memory (e.g. when pulled from AWS Secrets
+   * Manager) without directly mutating process.env.
+   *
+   * Note: `DB_PASSWORD` is intentionally not supported here. It is only consumed
+   * once at startup to construct `database.url`; mutating it afterwards would
+   * have no effect on the already-built connection string.
+   */
+  updateSecret(key: 'JWT_SECRET' | 'ADMIN_SECRET', value: string): void {
+    if (key === 'JWT_SECRET') {
+      secretStore.JWT_SECRET = value;
+    } else if (key === 'ADMIN_SECRET') {
+      secretStore.ADMIN_SECRET = value;
+    }
+  }
+}
+
+/**
+ * Creates a `ConfigService` from a validated configuration object. Useful for
+ * tests and for building providers from a custom environment.
+ */
+export function createConfigService(configData: Config = config): ConfigService {
+  return new ConfigService(configData);
+}
+
+/**
+ * NestJS provider for `ConfigService`, backed by the validated startup config.
+ * Register this in `AppModule` (or any feature module) instead of importing the
+ * module-level `config` singleton.
+ */
+export const configProvider: Provider<ConfigService> = {
+  provide: ConfigService,
+  useFactory: (): ConfigService => new ConfigService(config),
+};
+
+/**
+ * NestJS provider for the raw configuration object under `CONFIG_TOKEN`.
+ */
+export const configTokenProvider: Provider<Config> = {
+  provide: CONFIG_TOKEN,
+  useFactory: (): Config => config,
+};
+
+/**
+ * Convenience array of all configuration providers.
+ */
+export const configProviders: Provider[] = [configProvider, configTokenProvider];
+
+/**
+ * Backwards-compatible shim. New code should inject `ConfigService` (or
+ * `CONFIG_TOKEN`) instead of calling this function directly.
  */
 export function updateConfigSecret(key: 'JWT_SECRET' | 'ADMIN_SECRET', value: string): void {
   if (key === 'JWT_SECRET') {

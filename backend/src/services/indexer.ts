@@ -3,13 +3,24 @@ import { withRetry } from '@stellar-save/shared-utils';
 import { PrismaClient } from '../generated/prisma/client';
 import { runInTransaction } from '../lib/transaction';
 import { horizonRetryPolicy } from '../lib/retry_policies';
-import { logger } from '../logger';
+import { logger as defaultLogger } from '../logger';
+
+export interface IndexerLogger {
+  info(...args: unknown[]): void;
+  error(...args: unknown[]): void;
+}
 
 export interface IndexerOptions {
   /** How long to wait between polls when no new transactions are found (ms). Default: 5000 */
   pollIntervalMs?: number;
   /** Page size for each Horizon request. Default: 200 */
   pageSize?: number;
+  /** Injected Prisma client (for testability / DI). */
+  prisma?: PrismaClient;
+  /** Injected logger (for testability / DI). */
+  logger?: IndexerLogger;
+  /** Injected fetch implementation (for testability). */
+  fetchFn?: typeof fetch;
 }
 
 export interface TransactionPage {
@@ -45,6 +56,8 @@ export interface HorizonTx {
 
 export class HorizonIndexer {
   private prisma: PrismaClient;
+  private logger: IndexerLogger;
+  private fetchFn: typeof fetch;
   private horizonUrl: string;
   private contractId: string;
   private pollIntervalMs: number;
@@ -56,19 +69,22 @@ export class HorizonIndexer {
     this.contractId = contractId;
     this.pollIntervalMs = options.pollIntervalMs ?? 5000;
     this.pageSize = options.pageSize ?? 200;
-    this.prisma = new (PrismaClient as unknown as new () => PrismaClient)();
+    this.prisma =
+      options.prisma ?? new (PrismaClient as unknown as new () => PrismaClient)();
+    this.logger = options.logger ?? defaultLogger;
+    this.fetchFn = options.fetchFn ?? fetch;
   }
 
   async start(): Promise<void> {
     if (this.isRunning) {
-      logger.info('[HorizonIndexer] Already running');
+      this.logger.info('[HorizonIndexer] Already running');
       return;
     }
     this.isRunning = true;
-    logger.info('[HorizonIndexer] Starting — contract:', this.contractId);
+    this.logger.info('[HorizonIndexer] Starting — contract:', this.contractId);
     // Run poll loop detached so callers are not blocked
     this.runPollLoop().catch((err) => {
-      logger.error('[HorizonIndexer] Fatal error in poll loop:', err);
+      this.logger.error('[HorizonIndexer] Fatal error in poll loop:', err);
       this.isRunning = false;
     });
   }
@@ -76,7 +92,7 @@ export class HorizonIndexer {
   async stop(): Promise<void> {
     this.isRunning = false;
     await this.prisma.$disconnect();
-    logger.info('[HorizonIndexer] Stopped');
+    this.logger.info('[HorizonIndexer] Stopped');
   }
 
   /** Returns the highest ledger sequence seen in the indexed transactions table. */
@@ -140,7 +156,7 @@ export class HorizonIndexer {
         url.searchParams.set('limit', String(this.pageSize));
 
         const res = await withRetry(async () => {
-          const r = await fetch(url.toString());
+          const r = await this.fetchFn(url.toString());
           if (!r.ok) throw new Error(`Horizon responded ${r.status} for ${url}`);
           return r;
         }, horizonRetryPolicy);
@@ -163,9 +179,9 @@ export class HorizonIndexer {
 
         // Advance cursor to the paging_token of the last record processed
         cursor = records[records.length - 1].paging_token;
-        logger.info(`[HorizonIndexer] Indexed ${records.length} tx(s), cursor now ${cursor}`);
+        this.logger.info(`[HorizonIndexer] Indexed ${records.length} tx(s), cursor now ${cursor}`);
       } catch (err) {
-        logger.error('[HorizonIndexer] Poll error:', err);
+        this.logger.error('[HorizonIndexer] Poll error:', err);
         await this.delay(this.pollIntervalMs * 2);
       }
     }
@@ -179,12 +195,12 @@ export class HorizonIndexer {
     });
 
     if (latest) {
-      logger.info(`[HorizonIndexer] Resuming from ledger ${latest.ledgerSeq}`);
+      this.logger.info(`[HorizonIndexer] Resuming from ledger ${latest.ledgerSeq}`);
       return latest.pagingToken;
     }
 
     // No prior state — start from the current tip of the chain
-    logger.info('[HorizonIndexer] No prior state; starting from current ledger tip');
+    this.logger.info('[HorizonIndexer] No prior state; starting from current ledger tip');
     return 'now';
   }
 
@@ -216,7 +232,7 @@ export class HorizonIndexer {
     } catch (err: unknown) {
       // Unique-constraint violations from concurrent indexers are harmless
       if (!String(err).includes('Unique constraint')) {
-        logger.error('[HorizonIndexer] Failed to store tx', tx.hash, err);
+        this.logger.error('[HorizonIndexer] Failed to store tx', tx.hash, err);
       }
     }
   }
