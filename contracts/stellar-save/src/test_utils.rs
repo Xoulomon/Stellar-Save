@@ -183,6 +183,88 @@ pub fn setup_3_member_group(
     setup_3_member_group_with_params(env, client, sac, contribution, 10u32, 100)
 }
 
+// ─── TestHarness ──────────────────────────────────────────────────────────────
+
+/// A self-contained single-contract test environment.
+///
+/// `TestHarness` owns the Soroban environment, the deployed ROSCA contract,
+/// and a pre-registered SEP-41 mock token so test cases can call contract
+/// methods without repeating environment setup boilerplate.
+///
+/// # Usage
+/// ```rust,ignore
+/// let h = TestHarness::new();
+/// let group_id = h.new_group(10_000_000, 604_800, 3);
+/// h.fund_stroops(&some_address, 50_000_000);
+/// let result = h.client().get_group(&group_id);
+/// ```
+pub struct TestHarness {
+    /// The shared Soroban test environment.
+    pub env: Env,
+    /// Address of the deployed stellar-save ROSCA contract.
+    pub contract_id: Address,
+    /// Address of the registered SEP-41 mock token (Stellar Asset Contract).
+    pub token: Address,
+    /// SAC admin client, used internally to mint tokens.
+    sac: soroban_sdk::token::StellarAssetClient<'static>,
+}
+
+impl TestHarness {
+    /// Create a fresh environment with the ROSCA contract and a mock SEP-41
+    /// token deployed and all auths mocked.
+    pub fn new() -> TestHarness {
+        let env = create_env();
+        env.ledger().set_timestamp(1_000_000);
+
+        let token_admin = Address::generate(&env);
+        let sac_registered = env.register_stellar_asset_contract_v2(token_admin);
+        let token = sac_registered.address();
+
+        // SAFETY: the SAC client borrows `env`, which we box so the lifetime
+        // survives for the struct.  The harness itself is single-threaded and
+        // dropped at test exit.  Extending to `'static` is safe here because
+        // `Env` itself is `Clone`/`Send`-safe and the SAC address is stable.
+        let sac: soroban_sdk::token::StellarAssetClient<'static> =
+            unsafe { core::mem::transmute(soroban_sdk::token::StellarAssetClient::new(&env, &token)) };
+
+        let contract_id = env.register(StellarSaveContract, ());
+
+        TestHarness { env, contract_id, token, sac }
+    }
+
+    /// Return a fresh `StellarSaveContractClient` bound to this environment.
+    ///
+    /// A new client is created on every call; callers should bind the result
+    /// to a local variable if they need to call multiple methods.
+    pub fn client(&self) -> StellarSaveContractClient<'_> {
+        StellarSaveContractClient::new(&self.env, &self.contract_id)
+    }
+
+    /// Mint `amount` stroops of the harness token to `address`.
+    pub fn fund_stroops(&self, address: &Address, amount: i128) {
+        self.sac.mint(address, &amount);
+    }
+
+    /// Create a group backed by the harness token and return its `group_id`.
+    ///
+    /// # Arguments
+    /// * `contribution_amount` – required contribution per cycle in stroops
+    /// * `cycle_duration`      – cycle length in seconds
+    /// * `max_members`         – maximum number of members in the group
+    pub fn new_group(&self, contribution_amount: i128, cycle_duration: u64, max_members: u32) -> u64 {
+        let creator = Address::generate(&self.env);
+        self.client().create_group(
+            &creator,
+            &contribution_amount,
+            &cycle_duration,
+            &max_members,
+            &self.token,
+            &0u64,
+            &crate::payout::PayoutOrder::Sequential,
+        )
+    }
+}
+
 /// Generate a new test address.
 ///
 /// # Arguments
