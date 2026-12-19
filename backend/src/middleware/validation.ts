@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../logger';
-import { AppError, ErrorCode } from './errors';
+import { errorEnvelope } from '../lib/response-envelope';
 
 import type { Request, Response, NextFunction } from 'express';
 import type { ZodSchema } from 'zod';
@@ -61,7 +61,26 @@ export class ValidationMiddleware {
         req.body = validated;
         next();
       } catch (err) {
-        handleValidationError(err, req, next, 'Schema', 'unknown');
+        if (err instanceof z.ZodError) {
+          const errors: ValidationError[] = err.issues.map((issue) => ({
+            field: issue.path.join('.') || 'unknown',
+            message: issue.message,
+          }));
+
+          logger.warn('[validation] Schema validation failed', {
+            errors,
+            endpoint: req.path,
+          });
+
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid input', { errors })
+          );
+        }
+
+        logger.error('[validation] Unexpected validation error', { error: err });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -73,7 +92,26 @@ export class ValidationMiddleware {
         req.body = validated;
         next();
       } catch (err) {
-        handleValidationError(err, req, next, 'Body', 'body');
+        if (err instanceof z.ZodError) {
+          const errors: ValidationError[] = err.issues.map((issue) => ({
+            field: issue.path.join('.') || 'body',
+            message: issue.message,
+          }));
+
+          logger.warn('[validation] Body validation failed', {
+            errors,
+            endpoint: req.path,
+          });
+
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid request body', { errors })
+          );
+        }
+
+        logger.error('[validation] Unexpected validation error', { error: err });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -85,7 +123,26 @@ export class ValidationMiddleware {
         req.query = validated;
         next();
       } catch (err) {
-        handleValidationError(err, req, next, 'Query', 'query');
+        if (err instanceof z.ZodError) {
+          const errors: ValidationError[] = err.issues.map((issue) => ({
+            field: issue.path.join('.') || 'query',
+            message: issue.message,
+          }));
+
+          logger.warn('[validation] Query validation failed', {
+            errors,
+            endpoint: req.path,
+          });
+
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid query parameters', { errors })
+          );
+        }
+
+        logger.error('[validation] Unexpected validation error', { error: err });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -97,7 +154,26 @@ export class ValidationMiddleware {
         req.params = validated;
         next();
       } catch (err) {
-        handleValidationError(err, req, next, 'Params', 'params');
+        if (err instanceof z.ZodError) {
+          const errors: ValidationError[] = err.issues.map((issue) => ({
+            field: issue.path.join('.') || 'params',
+            message: issue.message,
+          }));
+
+          logger.warn('[validation] Params validation failed', {
+            errors,
+            endpoint: req.path,
+          });
+
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid path parameters', { errors })
+          );
+        }
+
+        logger.error('[validation] Unexpected validation error', { error: err });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }

@@ -190,7 +190,11 @@ export function createV1Router(services: V1Services): Router {
       },
     };
 
-    res.status(up ? 200 : 503).json(up ? createEnvelope(payload) : errorEnvelope(payload));
+    res.status(up ? 200 : 503).json(
+      up
+        ? createEnvelope(payload)
+        : errorEnvelope('SERVICE_UNAVAILABLE', 'One or more dependencies are not ready', { dependencies: payload.dependencies })
+    );
   });
 
   // Export
@@ -632,8 +636,8 @@ export function createV1Router(services: V1Services): Router {
     async (req, res) => {
       const { address } = req.params;
 
-      // Delay loading mock data to keep startup fast
-      const { mockTransactions } = await import('../mock_data');
+      // Delay loading fixture data to keep startup fast
+      const { mockTransactions } = await import('../fixtures/mock_data');
 
       const transactions = mockTransactions
         .filter((t) => t.memberAddress === address)
@@ -736,7 +740,7 @@ export function createV1Router(services: V1Services): Router {
   router.get('/admin/groups', adminAuthMiddleware, async (req, res, next) => {
     try {
       const pageParams = parseOffsetParams(req.query, { limit: 20 });
-      const { mockGroups } = await import('../mock_data');
+      const { mockGroups } = await import('../fixtures/mock_data');
       res.json(createEnvelopeWithPagination(paginateArray(mockGroups, pageParams)));
     } catch (error) {
       logger.error('Failed to fetch groups', { error: String(error) });
@@ -753,7 +757,7 @@ export function createV1Router(services: V1Services): Router {
       try {
         const { id } = req.params;
         const { flagged, adminId } = req.body;
-        const { mockGroups } = await import('../mock_data');
+        const { mockGroups } = await import('../fixtures/mock_data');
         const group = (mockGroups as Array<{ id: string; [key: string]: unknown }>).find(
           (g) => g.id === id
         );

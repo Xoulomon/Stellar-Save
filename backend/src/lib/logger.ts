@@ -114,6 +114,77 @@ export const winstonLogger = winston.createLogger({
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
+export interface LoggerLike {
+  debug: (msg: unknown, ...rest: unknown[]) => void;
+  info: (msg: unknown, ...rest: unknown[]) => void;
+  warn: (msg: unknown, ...rest: unknown[]) => void;
+  error: (msg: unknown, ...rest: unknown[]) => void;
+}
+
+export interface LoggerServiceOptions {
+  level?: string;
+  defaultMeta?: Record<string, unknown>;
+  transports?: winston.transport[];
+  winstonInstance?: winston.Logger;
+}
+
+/**
+ * Injectable logger service wrapping Winston. Allows constructor injection of
+ * a logger (or a custom Winston instance / transports) so services can be
+ * mocked in tests without touching module-level singletons.
+ */
+export class LoggerService implements LoggerLike {
+  private readonly instance: winston.Logger;
+
+  constructor(options: LoggerServiceOptions = {}) {
+    if (options.winstonInstance) {
+      this.instance = options.winstonInstance;
+    } else {
+      this.instance = winston.createLogger({
+        level: options.level ?? config.logging.level,
+        defaultMeta: options.defaultMeta ?? { service: 'stellar-save-backend' },
+        format: redactFormat,
+        transports: options.transports ?? transports,
+      });
+    }
+  }
+
+  get winston(): winston.Logger {
+    return this.instance;
+  }
+
+  private emit(level: LogLevel, msg: unknown, rest: unknown[]): void {
+    const message =
+      typeof msg === 'string'
+        ? msg
+        : msg instanceof Error
+          ? (msg.stack ?? msg.message)
+          : safeStringify(msg);
+    this.instance.log(level, message, toMeta(rest));
+  }
+
+  debug(msg: unknown, ...rest: unknown[]): void {
+    this.emit('debug', msg, rest);
+  }
+
+  info(msg: unknown, ...rest: unknown[]): void {
+    this.emit('info', msg, rest);
+  }
+
+  warn(msg: unknown, ...rest: unknown[]): void {
+    this.emit('warn', msg, rest);
+  }
+
+  error(msg: unknown, ...rest: unknown[]): void {
+    this.emit('error', msg, rest);
+  }
+}
+
+/** Factory for creating an injectable LoggerService. */
+export function createLogger(options: LoggerServiceOptions = {}): LoggerService {
+  return new LoggerService(options);
+}
+
 /**
  * Normalise an unknown thrown value into structured log fields.
  * Keeps `logger.error('...', errFields(err))` call sites terse.
@@ -177,8 +248,11 @@ function emit(level: LogLevel, msg: unknown, rest: unknown[]): void {
 /**
  * Structured application logger. Prefer the `(message, fields)` form so log
  * aggregation can query on individual fields.
+ *
+ * Retained as a shim over the module-level Winston instance for backwards
+ * compatibility; new code should prefer injecting a `LoggerService`.
  */
-export const logger = {
+export const logger: LoggerLike = {
   debug: (msg: unknown, ...rest: unknown[]) => emit('debug', msg, rest),
   info: (msg: unknown, ...rest: unknown[]) => emit('info', msg, rest),
   warn: (msg: unknown, ...rest: unknown[]) => emit('warn', msg, rest),
@@ -235,16 +309,35 @@ type AuditPrisma = {
 };
 
 let _prisma: AuditPrisma | null = null;
+let _prismaLoader: (() => Promise<AuditPrisma | null>) | null = null;
+
+async function defaultPrismaLoader(): Promise<AuditPrisma | null> {
+  try {
+    const { prisma } = await import('../prisma_client');
+    return prisma as unknown as AuditPrisma;
+  } catch {
+    // prisma_client unavailable; audit logging silently skipped
+    return null;
+  }
+}
+
 async function getPrisma(): Promise<AuditPrisma | null> {
+  if (_prismaLoader) return _prismaLoader();
   if (!_prisma) {
-    try {
-      const { prisma } = await import('../prisma_client');
-      _prisma = prisma as unknown as AuditPrisma;
-    } catch {
-      // prisma_client unavailable; audit logging silently skipped
-    }
+    _prisma = await defaultPrismaLoader();
   }
   return _prisma;
+}
+
+/**
+ * Override the Prisma loader used for audit logging (primarily for tests).
+ * Pass `null` to restore the default lazy import.
+ */
+export function setAuditPrismaLoader(
+  loader: (() => Promise<AuditPrisma | null>) | null
+): void {
+  _prismaLoader = loader;
+  _prisma = null;
 }
 
 /** Extract wallet address from request (Authorization header or query param). */
@@ -267,14 +360,28 @@ function extractWallet(req: Request): string | null {
  * created here.
  */
 export function requestLogger(req: Request, res: Response, next: NextFunction): void {
-  const start = Date.now();
-  const correlationId = attachCorrelationId(req, res);
+  return createRequestLogger()(req, res, next);
+}
 
-  res.on('finish', () => {
-    const durationMs = Date.now() - start;
-    const walletAddress = extractWallet(req);
+/**
+ * Factory producing a request-logging middleware bound to an injected logger
+ * (and optional Prisma audit client). Enables mocking in tests.
+ */
+export function createRequestLogger(
+  log: LoggerLike = logger,
+  prismaProvider?: () => Promise<AuditPrisma | null>
+): (req: Request, res: Response, next: NextFunction) => void {
+  const resolvePrisma = prismaProvider ?? getPrisma;
 
-    logger.info('http request', {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const start = Date.now();
+    const correlationId = attachCorrelationId(req, res);
+
+    res.on('finish', () => {
+      const durationMs = Date.now() - start;
+      const walletAddress = extractWallet(req);
+
+      log.info('http request', {
       correlation_id: correlationId,
       method: req.method,
       path: req.path,
@@ -285,31 +392,32 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       ip: req.ip,
     });
 
-    // Persist to audit_logs table (non-blocking)
-    getPrisma()
-      .then((prisma) => {
-        if (prisma) {
-          prisma.auditLog
-            .create({
-              data: {
-                walletAddress,
-                method: req.method,
-                path: req.path,
-                statusCode: res.statusCode,
-                durationMs,
-                ipAddress: req.ip || null,
-                userAgent: req.headers['user-agent'] || null,
-              },
-            })
-            .catch(() => {
-              /* non-blocking */
-            });
-        }
-      })
-      .catch(() => {
-        /* non-blocking */
-      });
-  });
+      // Persist to audit_logs table (non-blocking)
+      resolvePrisma()
+        .then((prisma) => {
+          if (prisma) {
+            prisma.auditLog
+              .create({
+                data: {
+                  walletAddress,
+                  method: req.method,
+                  path: req.path,
+                  statusCode: res.statusCode,
+                  durationMs,
+                  ipAddress: req.ip || null,
+                  userAgent: req.headers['user-agent'] || null,
+                },
+              })
+              .catch(() => {
+                /* non-blocking */
+              });
+          }
+        })
+        .catch(() => {
+          /* non-blocking */
+        });
+    });
 
-  next();
+    next();
+  };
 }

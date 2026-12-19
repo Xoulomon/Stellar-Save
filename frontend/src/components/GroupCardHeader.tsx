@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { OptimizedImage } from '../assets';
 import { GroupBadge, type GroupBadgeStatus } from './GroupBadge';
 
@@ -8,7 +9,7 @@ interface GroupCardHeaderProps {
   imageUrl?: string;
 }
 
-export function GroupCardHeader({
+export const GroupCardHeader = memo(function GroupCardHeader({
   groupName,
   status,
   description,
@@ -34,4 +35,4 @@ export function GroupCardHeader({
       )}
     </>
   );
-}
+});

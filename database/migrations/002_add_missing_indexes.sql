@@ -51,11 +51,52 @@ CREATE INDEX IF NOT EXISTS idx_events_group_cycle
 CREATE INDEX IF NOT EXISTS idx_events_type_created
     ON events (event_type, created_at DESC);
 
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Index 7: Contract-scoped event feed (contract_id, event_type, created_at)
+-- Query logging (issue #2224) showed the contract detail page runs
+-- "events for contract C of type T, newest first" with no group_id predicate.
+-- A composite (contract_id, event_type, created_at DESC) serves both the
+-- equality predicates and the ORDER BY without a sort step. Mirrors the
+-- Prisma schema @@index on the events model.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_events_contract_type_created
+    ON events (contract_id, event_type, created_at DESC);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Index 8: Contract-scoped event feed on contract_events
+-- Same hot query shape as Index 7 but against the `contract_events` table,
+-- which is the source of truth for contract-emitted events. Kept additive and
+-- idempotent so re-running the migration is a no-op.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_contract_events_contract_type_created
+    ON contract_events (contract_id, event_type, created_at DESC);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Index 9: contract_events transaction-hash lookup
+-- Indexer idempotency check against contract_events (mirrors Index 3 on
+-- `events`). High-cardinality column; plain btree, not UNIQUE because a single
+-- transaction can emit multiple contract events.
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_contract_events_transaction_hash
+    ON contract_events (transaction_hash);
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Index 10: contract_events ledger-sequence range scan
+-- Indexer resume-from-ledger / reorg scan against contract_events (mirrors
+-- Index 4 on `events`).
+-- ─────────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS idx_contract_events_ledger_sequence
+    ON contract_events (ledger_sequence);
+
 -- ─── Comments ────────────────────────────────────────────────────────────────
 COMMENT ON INDEX idx_events_transaction_hash IS 'Indexer idempotency check (issue #42).';
 COMMENT ON INDEX idx_events_ledger_sequence  IS 'Indexer resume-from-ledger / reorg scan (issue #42).';
 COMMENT ON INDEX idx_events_group_cycle      IS 'Per-group cycle payout lookup (issue #42).';
 COMMENT ON INDEX idx_events_type_created     IS 'Platform-wide activity feed, not group-scoped (issue #42).';
+COMMENT ON INDEX idx_events_contract_type_created IS 'Contract-scoped event feed, newest first (issue #2224).';
+COMMENT ON INDEX idx_contract_events_contract_type_created IS 'Contract-scoped contract_events feed, newest first (issue #2224).';
+COMMENT ON INDEX idx_contract_events_transaction_hash IS 'Indexer idempotency check on contract_events (issue #2224).';
+COMMENT ON INDEX idx_contract_events_ledger_sequence IS 'Indexer resume-from-ledger / reorg scan on contract_events (issue #2224).';
 
 COMMIT;
 
@@ -64,3 +105,7 @@ COMMIT;
 --   DROP INDEX IF EXISTS idx_events_ledger_sequence;
 --   DROP INDEX IF EXISTS idx_events_group_cycle;
 --   DROP INDEX IF EXISTS idx_events_type_created;
+--   DROP INDEX IF EXISTS idx_events_contract_type_created;
+--   DROP INDEX IF EXISTS idx_contract_events_contract_type_created;
+--   DROP INDEX IF EXISTS idx_contract_events_transaction_hash;
+--   DROP INDEX IF EXISTS idx_contract_events_ledger_sequence;

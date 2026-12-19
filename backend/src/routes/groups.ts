@@ -3,8 +3,7 @@ import { Router } from 'express';
 import { InMemoryGroupsRepository } from '../modules/groups/groups.repository';
 import { GroupsService } from '../modules/groups/groups.service';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
-import { validateParams } from '../middleware/validate';
-import { groupIdParamsSchema } from '../dto';
+import { createEnvelope } from '../lib/response-envelope';
 
 /**
  * Groups controller: request/response mapping only. No business rules and no
@@ -22,22 +21,18 @@ export function createGroupsRouter(
   router.get('/groups', async (_req, res, next) => {
     try {
       const groups = await service.listGroupsWithMembers();
-      res.json(groups);
+      res.json(createEnvelope(groups));
     } catch (error) {
       next(error);
     }
   });
 
-  router.get(
-    '/groups/:id',
-    validateParams(groupIdParamsSchema),
-    async (req, res, next) => {
-      try {
-        const group = await service.getGroupByIdWithMembers(req.params.id);
-        res.json(group);
-      } catch (error) {
-        next(error);
-      }
+  router.get('/groups/:id', async (req, res, next) => {
+    try {
+      const group = await service.getGroupByIdWithMembers(req.params.id);
+      res.json(createEnvelope(group));
+    } catch (error) {
+      next(error);
     }
   );
 
