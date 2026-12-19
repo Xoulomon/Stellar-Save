@@ -16,9 +16,45 @@ export interface ValidationError {
   message: string;
 }
 
+function toValidationErrors(err: z.ZodError, fallbackField: string): ValidationError[] {
+  return err.issues.map((issue) => ({
+    field: issue.path.join('.') || fallbackField,
+    message: issue.message,
+  }));
+}
+
+function handleValidationError(
+  err: unknown,
+  req: AuthenticatedRequest,
+  next: NextFunction,
+  context: string,
+  fallbackField: string,
+): void {
+  if (err instanceof z.ZodError) {
+    const details = toValidationErrors(err, fallbackField);
+
+    logger.warn(`[validation] ${context} validation failed`, {
+      errors: details,
+      endpoint: req.path,
+    });
+
+    next(
+      new AppError('Validation Error', {
+        code: ErrorCode.VALIDATION_ERROR,
+        statusCode: 400,
+        details,
+      }),
+    );
+    return;
+  }
+
+  logger.error('[validation] Unexpected validation error', { error: err });
+  next(err);
+}
+
 export class ValidationMiddleware {
   static validate(schema: ZodSchema) {
-    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
       try {
         const data = { ...req.body, ...req.params, ...req.query };
         const validated = schema.parse(data);
@@ -50,7 +86,7 @@ export class ValidationMiddleware {
   }
 
   static validateBody(schema: ZodSchema) {
-    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
       try {
         const validated = schema.parse(req.body);
         req.body = validated;
@@ -81,7 +117,7 @@ export class ValidationMiddleware {
   }
 
   static validateQuery(schema: ZodSchema) {
-    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
       try {
         const validated = schema.parse(req.query);
         req.query = validated;
@@ -112,7 +148,7 @@ export class ValidationMiddleware {
   }
 
   static validateParams(schema: ZodSchema) {
-    return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    return (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
       try {
         const validated = schema.parse(req.params);
         req.params = validated;

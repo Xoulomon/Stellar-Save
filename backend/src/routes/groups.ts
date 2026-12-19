@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
-import { InMemoryGroupsRepository } from '../services/group/groups.repository';
-import { GroupsService } from '../services/group/groups.service';
+import { InMemoryGroupsRepository } from '../modules/groups/groups.repository';
+import { GroupsService } from '../modules/groups/groups.service';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
 import { createEnvelope } from '../lib/response-envelope';
 
@@ -34,7 +34,7 @@ export function createGroupsRouter(
     } catch (error) {
       next(error);
     }
-  });
+  );
 
   return router;
 }

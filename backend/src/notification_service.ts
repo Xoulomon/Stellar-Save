@@ -1,11 +1,11 @@
 import sgMail from '@sendgrid/mail';
 
-import { config } from './config';
-import { logger } from './logger';
-import { prisma } from './prisma_client';
-import { createPushProvider } from './push_provider';
+import { config } from '../../config';
+import { logger } from '../../logger';
+import { prisma } from '../../prisma_client';
+import { createPushProvider } from '../../push_provider';
 
-import type { PushProvider } from './push_provider';
+import type { PushProvider } from '../../push_provider';
 
 interface TemplateRecord {
   templateType: 'email' | 'push';
@@ -122,7 +122,7 @@ export class NotificationService {
       const finalSubject = renderSharedTemplate(subject || resolved.subject || '', templateData);
 
       if (!this.sendgridApiKey) {
-        this.log.warn('SendGrid API key not configured. Email would be sent to:', to);
+        this.log.warn('SendGrid API key not configured; email not sent', { templateId });
         return 'no-provider';
       }
 
@@ -136,7 +136,7 @@ export class NotificationService {
       });
       const messageId = response.headers['x-message-id'] || 'sent';
 
-      this.log.info(`Email sent to ${to}`, { templateId, messageId });
+      this.log.info('Email sent', { templateId, messageId });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -153,7 +153,7 @@ export class NotificationService {
 
       return messageId;
     } catch (error) {
-      this.log.error('Failed to send email notification', { templateId, to, error });
+      this.log.error('Failed to send email notification', { templateId, error });
 
       // Record failed notification
       await this.recordNotification({
@@ -199,7 +199,7 @@ export class NotificationService {
         data: { templateId, ...templateData },
       });
 
-      this.log.info(`Push notification sent to ${deviceToken}`, { templateId, messageId });
+      this.log.info('Push notification sent', { templateId, messageId });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -215,7 +215,7 @@ export class NotificationService {
 
       return messageId;
     } catch (error) {
-      this.log.error('Failed to send push notification', { templateId, deviceToken, error });
+      this.log.error('Failed to send push notification', { templateId, error });
 
       await this.recordNotification({
         userId: (templateData.userId as string) || 'unknown',
@@ -256,7 +256,8 @@ export class NotificationService {
       },
     });
 
-    this.log.info(`Notification queued: ${notificationQueue.id}`, {
+    this.log.info('Notification queued', {
+      notificationId: notificationQueue.id,
       userId,
       templateKey,
       notificationType,
@@ -311,7 +312,7 @@ export class NotificationService {
           });
           processedCount += 1;
         } catch (error) {
-          this.log.error(`Failed to process notification ${notification.id}`, error);
+          this.log.error('Failed to process notification', { notificationId: notification.id, error });
           await this.db.notificationQueue.update({
             where: { id: notification.id },
             data: { status: 'failed' },
@@ -384,7 +385,7 @@ export class NotificationService {
       where: { createdAt: { lt: cutoffDate } },
     });
 
-    this.log.info(`Cleaned up ${result.count} old notifications`);
+    this.log.info('Cleaned up old notifications', { count: result.count });
     return result.count;
   }
 }
