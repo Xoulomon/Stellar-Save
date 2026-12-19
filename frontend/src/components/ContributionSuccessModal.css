@@ -87,3 +87,59 @@
     box-shadow: 0 0 0 8px transparent;
   }
 }
+
+/* ── Token-based replacements for former inline styles (#2201) ──────────── */
+
+.success-modal-description {
+  margin: 0 0 1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.milestone-badge {
+  display: inline-block;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  border-radius: 999px;
+  padding: 0.25rem 0.875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-bottom: 1rem;
+}
+
+.success-modal-explorer-link {
+  margin: 0 0 1.25rem;
+  font-size: 0.75rem;
+}
+
+.success-modal-explorer-anchor {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.success-modal-explorer-anchor:hover {
+  text-decoration: underline;
+}
+
+.success-modal-actions {
+  display: flex;
+  gap: 0.625rem;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.success-modal-done-btn {
+  padding: 0.5rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-paper);
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.success-modal-done-btn:hover {
+  background: var(--color-surface-hover);
+}
