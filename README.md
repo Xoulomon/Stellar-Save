@@ -113,10 +113,21 @@ Follow the step-by-step guide in [demo/demo-script.md](demo/demo-script.md)
 
 ## 📖 Documentation
 
+### Core Documentation
 - [Architecture Overview](docs/architecture.md)
 - [Storage Layout](docs/storage-layout.md)
 - [Threat Model & Security](docs/threat-model.md)
 - [Roadmap](docs/roadmap.md)
+- [API Reference](docs/api-reference.md)
+
+### Architectural Decisions (ADRs)
+Decisions on key architectural and design choices:
+- [ADR-001: Rotating Savings Groups (ROSCA) Architecture](docs/adr/ADR-001-rotating-savings-groups.md)
+- [ADR-002: Storage Layout and Key Design](docs/adr/ADR-002-storage-layout.md)
+- [ADR-003: Contract Upgrade Path and Versioning](docs/adr/ADR-003-upgrade-path.md)
+- [ADR Template](docs/adr/ADR-TEMPLATE.md) - Use this to propose new architectural decisions
+
+For more information on ADRs, see the [ADR Index](docs/adr/README.md).
 
 ## 🎓 Smart Contract API
 
