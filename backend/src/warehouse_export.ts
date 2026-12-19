@@ -36,6 +36,7 @@
 
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 
+import { config } from './config';
 import { PrismaClient } from './generated/prisma/client';
 import { fetchWithCorrelationId } from './lib/http';
 import { logger } from './logger';
@@ -61,11 +62,11 @@ export class WarehouseExportPipeline {
   private bucket: string;
   private alertWebhook?: string;
 
-  constructor(opts: { s3Client: S3Client; bucket: string; alertWebhook?: string }) {
+  constructor(opts: { s3Client: S3Client; bucket?: string; alertWebhook?: string }) {
     this.prisma = new PrismaClient();
     this.s3 = opts.s3Client;
-    this.bucket = opts.bucket;
-    this.alertWebhook = opts.alertWebhook;
+    this.bucket = opts.bucket ?? config.warehouse.bucket;
+    this.alertWebhook = opts.alertWebhook ?? config.warehouse.alertWebhook;
   }
 
   /** Run a full incremental export cycle. */

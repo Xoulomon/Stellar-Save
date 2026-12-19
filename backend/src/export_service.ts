@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 
+import { config } from './config';
 import { logger } from './logger';
 
 import type { EmailService } from './email_service';
@@ -21,7 +22,7 @@ export class ExportService {
     this.preferences = preferences;
 
     // Start retention policy checker
-    setInterval(() => this.cleanupOldJobs(), 3600000); // Every hour
+    setInterval(() => this.cleanupOldJobs(), config.exportCleanupIntervalMs);
   }
 
   async createJob(userId: string, email: string, format: ExportFormat): Promise<string> {
@@ -54,11 +55,11 @@ export class ExportService {
 
     try {
       // Simulate data fetching and processing delay
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await new Promise((resolve) => setTimeout(resolve, config.exportProcessingDelayMs));
 
       // In a real app, we would upload to S3 or similar
       // For this mock, we'll just use a fake URL
-      job.fileUrl = `https://stellar-save.exports/download/${jobId}.${job.format.toLowerCase()}`;
+      job.fileUrl = `${config.exportBaseUrl}/download/${jobId}.${job.format.toLowerCase()}`;
       job.status = 'completed';
       job.completedAt = Date.now();
 
@@ -85,7 +86,7 @@ export class ExportService {
 
   private cleanupOldJobs(): void {
     const now = Date.now();
-    const retentionPeriod = 24 * 60 * 60 * 1000; // 24 hours
+    const retentionPeriod = config.exportRetentionMs;
 
     for (const [id, job] of this.jobs.entries()) {
       if (now - job.createdAt > retentionPeriod) {

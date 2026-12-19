@@ -4,6 +4,9 @@ import { config } from '../config';
 import { withSpan } from '../tracing';
 import { withSorobanCircuit } from './rpc_circuit_breaker';
 
+// All Soroban RPC configuration is sourced from the validated `config` module
+// (see backend/src/config.ts). Do not read `process.env` directly here.
+
 export interface SorobanPoolConfig {
   rpcUrl: string;
   fallbackRpcUrls?: string[];

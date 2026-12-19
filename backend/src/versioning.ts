@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { config } from './config';
 
 export const SUPPORTED_VERSIONS = ['v1', 'v2'] as const;
 export type ApiVersion = (typeof SUPPORTED_VERSIONS)[number];
@@ -7,7 +8,7 @@ export const DEPRECATED_VERSIONS: Partial<
   Record<ApiVersion, { sunsetDate: string; message: string }>
 > = {
   v1: {
-    sunsetDate: '2027-01-01',
+    sunsetDate: config.api.v1SunsetDate,
     message: 'API v1 is deprecated. Please migrate to v2. See /docs/api-versioning.md',
   },
 };
@@ -52,7 +53,7 @@ export function getV1RouteStatus(method: string, path: string): RouteStatus | un
  */
 export function markRouteDeprecated(res: Response, v2Equivalent: string): void {
   const deprecation = DEPRECATED_VERSIONS.v1;
-  const sunsetDate = deprecation?.sunsetDate ?? '2027-01-01';
+  const sunsetDate = deprecation?.sunsetDate ?? config.api.v1SunsetDate;
   res.setHeader('Deprecation', 'true');
   res.setHeader('Sunset', sunsetDate);
   res.setHeader(
@@ -68,7 +69,7 @@ export function markRouteDeprecated(res: Response, v2Equivalent: string): void {
 /** Extracts the version from the URL path (e.g. /api/v1/...) and attaches it to req. */
 export function versionMiddleware(req: Request, res: Response, next: NextFunction): void {
   const match = req.path.match(/^\/api\/(v\d+)\//);
-  const version = (match?.[1] ?? 'v1') as ApiVersion;
+  const version = (match?.[1] ?? config.api.defaultVersion) as ApiVersion;
 
   if (!SUPPORTED_VERSIONS.includes(version)) {
     res.status(400).json({

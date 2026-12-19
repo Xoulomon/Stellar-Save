@@ -2,6 +2,7 @@ import { Gauge } from 'prom-client';
 
 import { config } from './config';
 import { PrismaClient } from './generated/prisma/client';
+import { runInTransaction } from './lib/prisma';
 import { logger } from './logger';
 import { registry } from './metrics';
 
@@ -75,6 +76,14 @@ export class PrismaReadReplicaClient {
         replicaUrl: this.clientConfig.database.replicaUrl,
       });
     }
+  }
+
+  /**
+   * Execute a multi-step write flow atomically against the primary client.
+   * Any thrown error rolls back every write performed inside `fn`.
+   */
+  transaction<T>(fn: (tx: PrismaClient) => Promise<T>): Promise<T> {
+    return runInTransaction(this.primaryClient, fn);
   }
 
   getClient(isWrite = false): PrismaClient {
@@ -229,6 +238,15 @@ export class PrismaRepository<T> {
   }
 
   /**
+   * Run a multi-write flow atomically on the primary client.
+   * Delegates to the shared transaction helper so rollback semantics are
+   * consistent across the codebase.
+   */
+  transaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
+    return this.clientProvider().transaction(fn);
+  }
+
+  /**
    * Batched relation lookup: fetches the parent records and their relations in
    * a single query via `include`/`select`, avoiding per-record N+1 queries.
    */
@@ -295,4 +313,13 @@ export async function batchLoadRelations<TParent extends { id: unknown }, TChild
     grouped.set(key, list);
   }
   return grouped;
+}
+
+/**
+ * Run a multi-write flow atomically against the primary client.
+ * Convenience wrapper around the shared transaction helper for callers that
+ * do not go through a repository.
+ */
+export function withTransaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
+  return getDefaultPrismaClient().transaction(fn);
 }

@@ -5,6 +5,7 @@ import { AppError } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
 import { createEnvelope } from '../lib/response-envelope';
 import { logger } from '../logger';
+import { runInTransaction } from '../lib/transaction';
 import {
   exportUserData,
   deleteUserData,
@@ -42,12 +43,16 @@ export function createPrivacyRouter(): Router {
     let requestId: string | undefined;
 
     try {
-      const req_ = await createPrivacyRequest(walletAddress, 'export');
-      requestId = req_.id;
+      const data = await runInTransaction(async () => {
+        const req_ = await createPrivacyRequest(walletAddress, 'export');
+        requestId = req_.id;
 
-      const data = await exportUserData(walletAddress);
+        const exported = await exportUserData(walletAddress);
 
-      await completePrivacyRequest(requestId, 'completed');
+        await completePrivacyRequest(requestId, 'completed');
+
+        return exported;
+      });
 
       logger.info('Privacy export completed', { walletAddress });
       res.setHeader('Content-Disposition', `attachment; filename="stellar-save-data-export.json"`);
@@ -71,12 +76,14 @@ export function createPrivacyRouter(): Router {
     let requestId: string | undefined;
 
     try {
-      const req_ = await createPrivacyRequest(walletAddress, 'deletion');
-      requestId = req_.id;
+      await runInTransaction(async () => {
+        const req_ = await createPrivacyRequest(walletAddress, 'deletion');
+        requestId = req_.id;
 
-      await deleteUserData(walletAddress);
+        await deleteUserData(walletAddress);
 
-      await completePrivacyRequest(requestId, 'completed');
+        await completePrivacyRequest(requestId, 'completed');
+      });
 
       logger.info('Privacy deletion completed', { walletAddress });
       return res.json(createEnvelope({ message: 'All personal data has been permanently deleted.' }));

@@ -14,6 +14,10 @@ import { AppError } from '../lib/errors';
 import { createEnvelope } from '../lib/response-envelope';
 import { validateBody, schemas } from '../lib/validation';
 import { logger } from '../logger';
+import { config } from '../config';
+import { runInTransaction } from '../lib/transaction';
+import { rateLimiter } from '../rate_limiter';
+import { cacheService } from '../cacheMiddleware';
 
 import type { AuthenticatedRequest } from '../modules/auth/auth_middleware';
 import type { Request, Response, NextFunction } from 'express';
@@ -36,11 +40,12 @@ export function createAuthRouter(): Router {
   // POST /api/auth/challenge
   router.post(
     '/challenge',
+    rateLimiter({ windowMs: config.auth.challengeRateLimitWindowMs, max: config.auth.challengeRateLimitMax }),
     validateBody(schemas.authChallenge),
     async (req: Request, res: Response, next: NextFunction) => {
       const { walletAddress } = req.body;
       try {
-        const challenge = await generateChallenge(walletAddress);
+        const challenge = await runInTransaction(async () => generateChallenge(walletAddress));
         logger.info('Auth challenge issued', { walletAddress });
         return res.json(createEnvelope({ challenge }));
       } catch (error) {
@@ -54,6 +59,7 @@ export function createAuthRouter(): Router {
   // POST /api/auth/verify
   router.post(
     '/verify',
+    rateLimiter({ windowMs: config.auth.verifyRateLimitWindowMs, max: config.auth.verifyRateLimitMax }),
     validateBody(schemas.authVerify),
     async (req: Request, res: Response, next: NextFunction) => {
       const { walletAddress, challenge, signature } = req.body;
@@ -66,8 +72,13 @@ export function createAuthRouter(): Router {
           return next(new AppError('INVALID_SIGNATURE', 'Invalid signature', 401));
         }
 
-        const accessToken = issueJwt(walletAddress);
-        const refreshToken = await issueRefreshToken(walletAddress);
+        const { accessToken, refreshToken } = await runInTransaction(async () => {
+          const access = issueJwt(walletAddress);
+          const refresh = await issueRefreshToken(walletAddress);
+          return { accessToken: access, refreshToken: refresh };
+        });
+
+        await cacheService.invalidate(`auth:session:${walletAddress}`);
         logger.info('Auth verification successful', { walletAddress });
         return res.json(createEnvelope({ accessToken, refreshToken }));
       } catch (error) {
@@ -87,12 +98,13 @@ export function createAuthRouter(): Router {
    */
   router.post(
     '/refresh',
+    rateLimiter({ windowMs: config.auth.refreshRateLimitWindowMs, max: config.auth.refreshRateLimitMax }),
     validateBody(schemas.authRefresh),
     async (req: Request, res: Response, next: NextFunction) => {
       const { refreshToken } = req.body;
       try {
-        const tokens = await rotateRefreshToken(refreshToken);
-        return res.json(createEnvelope(tokens));
+        const tokens = await runInTransaction(async () => rotateRefreshToken(refreshToken));
+        return res.status(200).json(createEnvelope(tokens));
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Token rotation failed';
         logger.warn('Refresh token rotation failed', { error: message });
@@ -110,8 +122,8 @@ export function createAuthRouter(): Router {
   router.post('/logout', validateBody(schemas.authRefresh), async (req: Request, res: Response) => {
     const { refreshToken } = req.body;
     try {
-      await revokeSession(refreshToken);
-      return res.json(createEnvelope({ message: 'Logged out' }));
+      await runInTransaction(async () => revokeSession(refreshToken));
+      return res.status(200).json(createEnvelope({ message: 'Logged out' }));
     } catch (error) {
       logger.warn('Logout error', { error: String(error) });
       return res.json(createEnvelope({ message: 'Logged out' })); // idempotent
@@ -128,7 +140,8 @@ export function createAuthRouter(): Router {
     jwtAuthMiddleware,
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
-        await revokeAllSessions(req.walletAddress!);
+        await runInTransaction(async () => revokeAllSessions(req.walletAddress!));
+        await cacheService.invalidate(`auth:session:${req.walletAddress}`);
         logger.info('All sessions revoked', { walletAddress: req.walletAddress });
         return res.json(createEnvelope({ message: 'All sessions revoked' }));
       } catch (error) {

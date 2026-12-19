@@ -18,6 +18,8 @@
  * gate the feature behind `isInBucket(userId, EXPERIMENT_NAME, 'B')`.
  */
 
+import { config } from './config';
+
 export type TestBucket = 'A' | 'B';
 
 /**
@@ -69,9 +71,12 @@ export class ABTestingFramework {
   }
 
   private simpleHash(str: string): number {
+    // Salt is sourced from the validated config module so bucketing stays
+    // deterministic per environment without reading process.env directly.
+    const salted = `${config.abTestingSalt}:${str}`;
     let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
+    for (let i = 0; i < salted.length; i++) {
+      const char = salted.charCodeAt(i);
       hash = (hash << 5) - hash + char;
       hash |= 0; // Convert to 32bit integer
     }

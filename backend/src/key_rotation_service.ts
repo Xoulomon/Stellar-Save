@@ -47,7 +47,9 @@
 import crypto from 'crypto';
 
 import { AuditEventLog } from './audit_event_log';
+import { config } from './config';
 import { logger } from './logger';
+import { runInTransaction } from './db';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -309,38 +311,45 @@ function serializeRotation<T>(keyType: KeyType, task: () => Promise<T>): Promise
 }
 
 async function rotateSingleType(type: KeyType): Promise<RotationResult> {
-  const { previous, current } = keyRegistry.rotate(type);
-  const rotatedAt = current.createdAt;
+  // The registry mutation and the audit-log write form a single logical
+  // operation: if the audit write fails, the rotation must be rolled back so
+  // the registry never diverges from the persisted audit trail.
+  const result = await runInTransaction(async () => {
+    const { previous, current } = keyRegistry.rotate(type);
+    const rotatedAt = current.createdAt;
 
-  // Prune any keys whose transition window has elapsed
-  keyRegistry.pruneRetiring(type);
+    // Prune any keys whose transition window has elapsed
+    keyRegistry.pruneRetiring(type);
 
-  const result: RotationResult = {
-    previousKeyId: previous.keyId,
-    newKeyId: current.keyId,
-    keyType: type,
-    rotatedAt,
-  };
+    const rotationResult: RotationResult = {
+      previousKeyId: previous.keyId,
+      newKeyId: current.keyId,
+      keyType: type,
+      rotatedAt,
+    };
+
+    // Audit log — never include key material
+    await AuditEventLog.record({
+      actor: 'system',
+      action: 'key_rotation',
+      resourceType: 'signing_key',
+      resourceId: current.keyId,
+      before: { keyId: previous.keyId, status: 'active' },
+      after: {
+        keyId: current.keyId,
+        status: 'active',
+        previousKeyId: previous.keyId,
+        previousStatus: 'retiring',
+      },
+    });
+
+    return rotationResult;
+  });
 
   logger.info('Key rotated', {
     keyType: type,
-    previousKeyId: previous.keyId,
-    newKeyId: current.keyId,
-  });
-
-  // Audit log — never include key material
-  await AuditEventLog.record({
-    actor: 'system',
-    action: 'key_rotation',
-    resourceType: 'signing_key',
-    resourceId: current.keyId,
-    before: { keyId: previous.keyId, status: 'active' },
-    after: {
-      keyId: current.keyId,
-      status: 'active',
-      previousKeyId: previous.keyId,
-      previousStatus: 'retiring',
-    },
+    previousKeyId: result.previousKeyId,
+    newKeyId: result.newKeyId,
   });
 
   return result;
@@ -415,7 +424,9 @@ let schedulerHandle: NodeJS.Timeout | null = null;
  * Checks every `checkIntervalMs` (default 1 hour) whether any key type
  * has exceeded its rotation policy interval and rotates if so.
  */
-export function startRotationScheduler(checkIntervalMs = 60 * 60 * 1_000): void {
+export function startRotationScheduler(
+  checkIntervalMs = config.keyRotationCheckIntervalMs ?? 60 * 60 * 1_000
+): void {
   if (schedulerHandle) return;
 
   schedulerHandle = setInterval(async () => {

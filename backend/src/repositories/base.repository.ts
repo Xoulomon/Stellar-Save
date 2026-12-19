@@ -1,4 +1,12 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+
+/**
+ * Client surface accepted by repositories. Both the root PrismaClient and the
+ * interactive transaction client (`tx`) satisfy this shape, so a repository
+ * can be constructed either standalone or inside a `prisma.$transaction`
+ * boundary without changing its call sites.
+ */
+export type PrismaClientLike = PrismaClient | Prisma.TransactionClient;
 
 /**
  * Minimal delegate surface shared by every Prisma model delegate.
@@ -67,7 +75,7 @@ export abstract class BaseRepository<TModel, TCreate, TUpdate, TWhere, TOrderBy>
  * surfaces early instead of failing with an opaque `undefined` access.
  */
 export function getDelegate<TDelegate>(
-  client: PrismaClient,
+  client: PrismaClientLike,
   model: keyof PrismaClient,
 ): TDelegate {
   const delegate = client[model] as unknown as TDelegate | undefined;

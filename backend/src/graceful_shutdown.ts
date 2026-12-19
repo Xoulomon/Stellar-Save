@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { WebSocketGateway } from './ws_gateway';
 import { FraudDetectionWorker } from './fraud_detection_worker';
 import { logger } from './logger';
+import { config } from './config';
 
 /**
  * A long-lived resource that participates in graceful shutdown.
@@ -19,8 +20,6 @@ interface RegisteredResource {
   resource: Lifecycle;
 }
 
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
-
 /**
  * Upper bound for the entire shutdown sequence. Individual resources are
  * bounded by the per-resource timeout, but a global deadline guarantees the
@@ -33,6 +32,14 @@ const DEFAULT_GLOBAL_TIMEOUT_MS = 30_000;
  * connections are refused.
  */
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
+
+function defaultStopTimeoutMs(): number {
+  return config.shutdownTimeoutMs;
+}
+
+function defaultGlobalTimeoutMs(): number {
+  return config.shutdownGlobalTimeoutMs ?? DEFAULT_GLOBAL_TIMEOUT_MS;
+}
 
 export interface ShutdownCoordinatorOptions {
   /** Time allowed for in-flight HTTP requests to drain. */
@@ -54,8 +61,8 @@ export class ShutdownCoordinator {
 
   constructor(options: ShutdownCoordinatorOptions = {}) {
     this.drainTimeoutMs = options.drainTimeoutMs ?? DEFAULT_DRAIN_TIMEOUT_MS;
-    this.stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
-    this.globalTimeoutMs = options.globalTimeoutMs ?? DEFAULT_GLOBAL_TIMEOUT_MS;
+    this.stopTimeoutMs = options.stopTimeoutMs ?? defaultStopTimeoutMs();
+    this.globalTimeoutMs = options.globalTimeoutMs ?? defaultGlobalTimeoutMs();
   }
 
   register(name: string, resource: Lifecycle): void {

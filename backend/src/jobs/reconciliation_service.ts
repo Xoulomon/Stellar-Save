@@ -2,6 +2,8 @@ import { Redis } from 'ioredis';
 import { logger } from '../utils/logger';
 import { metrics } from '../metrics';
 import { jobRetryPolicy, RetryPolicy } from '../lib/retry_policies';
+import { config } from '../config';
+import { runInTransaction } from '../lib/transaction';
 
 /**
  * Common background-job abstraction.
@@ -75,7 +77,6 @@ export interface JobRunnerOptions {
 
 const DEFAULT_LOCK_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
-=======
 
 /**
  * Runs registered jobs on their schedules, guaranteeing that at most one
@@ -98,7 +99,6 @@ export class JobRunner {
     this.idempotencyWindowMs = options.idempotencyWindowMs ?? DEFAULT_IDEMPOTENCY_WINDOW_MS;
     this.deadLetterStore = options.deadLetterStore ?? new RedisDeadLetterStore(options.redis);
   }
-=======
 
   register(job: Job): void {
     if (this.jobs.has(job.name)) {
@@ -136,7 +136,7 @@ export class JobRunner {
    */
   async execute(job: Job): Promise<void> {
     const lockKey = `job:lock:${job.name}`;
-    const lockValue = `${process.pid}:${Date.now()}:${Math.random()}`;
+    const lockValue = `${config.instanceId}:${Date.now()}:${Math.random()}`;
     const acquired = await this.redis.set(lockKey, lockValue, 'PX', this.lockTtlMs, 'NX');
 
     if (acquired !== 'OK') {
@@ -172,9 +172,11 @@ export class JobRunner {
   private async runWithRetry(job: Job): Promise<void> {
     let attempts = 0;
     try {
+      // Each job run is a multi-step write flow; wrap it in a transaction so
+      // a failure at any step rolls back all prior writes.
       await this.retryPolicy.execute(async () => {
         attempts += 1;
-        await job.run();
+        await runInTransaction(() => job.run());
       });
       metrics.recordJobSuccess(job.name);
       logger.info(`Job ${job.name} succeeded`);
@@ -201,7 +203,6 @@ export class JobRunner {
       });
     }
   }
-=======
 
   private async releaseLock(lockKey: string, lockValue: string): Promise<void> {
     // Only release the lock if we still own it.
@@ -225,11 +226,11 @@ export class JobRunner {
  */
 export function createReconciliationJob(
   reconcile: () => Promise<void>,
-  scheduleMs: number,
+  scheduleMs: number = config.reconciliationScheduleMs,
 ): Job {
   return {
     name: 'reconciliation',
     schedule: scheduleMs,
-    run: reconcile,
+    run: () => runInTransaction(reconcile),
   };
 }

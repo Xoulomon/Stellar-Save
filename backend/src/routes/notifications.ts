@@ -9,6 +9,7 @@ import {
 } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
 import { logger } from '../logger';
+import { runInTransaction } from '../lib/transaction';
 import { validateBody } from '../middleware/validate';
 import { NotificationService } from '../modules/notifications/notification_service';
 import { NotificationTemplateManager } from '../modules/notifications/notification_template_manager';
@@ -66,13 +67,19 @@ export function createNotificationRouter(): Router {
           emailFrequency,
         } = req.body;
 
-        const updated = await UserPreferenceManager.updatePreferences(userId, {
-          emailNotifications,
-          pushNotifications,
-          contributionReminders,
-          groupUpdates,
-          payoutNotifications,
-          emailFrequency,
+        const updated = await runInTransaction(async (tx) => {
+          return UserPreferenceManager.updatePreferences(
+            userId,
+            {
+              emailNotifications,
+              pushNotifications,
+              contributionReminders,
+              groupUpdates,
+              payoutNotifications,
+              emailFrequency,
+            },
+            tx
+          );
         });
 
         res.json({ message: 'Preferences updated', preferences: updated });
@@ -114,11 +121,9 @@ export function createNotificationRouter(): Router {
         );
       }
 
-      const registered = await UserPreferenceManager.registerDeviceToken(
-        userId,
-        deviceToken,
-        platform
-      );
+      const registered = await runInTransaction(async (tx) => {
+        return UserPreferenceManager.registerDeviceToken(userId, deviceToken, platform, tx);
+      });
 
       res.status(201).json({
         message: 'Device token registered',
@@ -140,7 +145,9 @@ export function createNotificationRouter(): Router {
       try {
         const { userId, deviceToken } = req.params;
 
-        const unregistered = await UserPreferenceManager.unregisterDeviceToken(userId, deviceToken);
+        const unregistered = await runInTransaction(async (tx) => {
+          return UserPreferenceManager.unregisterDeviceToken(userId, deviceToken, tx);
+        });
 
         res.json({
           message: 'Device token unregistered',
@@ -165,7 +172,9 @@ export function createNotificationRouter(): Router {
     try {
       const { token } = req.params;
 
-      await UserPreferenceManager.unsubscribeUser(token);
+      await runInTransaction(async (tx) => {
+        return UserPreferenceManager.unsubscribeUser(token, tx);
+      });
 
       // Return HTML for email link
       res.send(`
@@ -191,7 +200,9 @@ export function createNotificationRouter(): Router {
     try {
       const { userId } = req.params;
 
-      const updated = await UserPreferenceManager.resubscribeUser(userId);
+      const updated = await runInTransaction(async (tx) => {
+        return UserPreferenceManager.resubscribeUser(userId, tx);
+      });
 
       res.json({
         message: 'User resubscribed to notifications',
@@ -380,12 +391,17 @@ export function createNotificationRouter(): Router {
         );
       }
 
-      const template = await NotificationTemplateManager.createTemplate({
-        id,
-        name,
-        subject,
-        body,
-        type,
+      const template = await runInTransaction(async (tx) => {
+        return NotificationTemplateManager.createTemplate(
+          {
+            id,
+            name,
+            subject,
+            body,
+            type,
+          },
+          tx
+        );
       });
 
       res.status(201).json(template);
@@ -404,7 +420,9 @@ export function createNotificationRouter(): Router {
       const { templateId } = req.params;
       const updates = req.body;
 
-      const template = await NotificationTemplateManager.updateTemplate(templateId, updates);
+      const template = await runInTransaction(async (tx) => {
+        return NotificationTemplateManager.updateTemplate(templateId, updates, tx);
+      });
 
       res.json(template);
     } catch (error) {
@@ -423,7 +441,9 @@ export function createNotificationRouter(): Router {
       try {
         const { templateId } = req.params;
 
-        await NotificationTemplateManager.deleteTemplate(templateId);
+        await runInTransaction(async (tx) => {
+          return NotificationTemplateManager.deleteTemplate(templateId, tx);
+        });
 
         res.json({ message: 'Template deleted' });
       } catch (error) {

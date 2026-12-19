@@ -13,6 +13,7 @@ import { CircuitBreaker, CircuitBreakerOpenError } from '../lib/circuit_breaker'
 import { fetchWithCorrelationId } from '../lib/http';
 import { logger } from '../logger';
 import { prisma } from '../prisma_client';
+import { runInTransaction } from '../lib/transaction';
 
 export { CircuitBreakerOpenError };
 
@@ -119,6 +120,46 @@ interface RampTransactionDelegate {
 
 const rampDb = prisma as unknown as RampTransactionDelegate;
 
+/**
+ * Persist a newly initiated ramp transaction atomically.
+ * Uses runInTransaction so the write participates in the shared
+ * transaction helper (and rolls back cleanly on failure).
+ */
+async function createRampTransaction(data: {
+  userId: string;
+  type: 'deposit' | 'withdraw';
+  anchorDomain: string;
+  stellarAccount: string;
+  assetCode: string;
+  assetIssuer: string | null;
+  amount: string | null;
+  anchorId: string;
+  status: string;
+  interactiveUrl: string;
+}): Promise<{ id: string }> {
+  return runInTransaction(async (tx) => {
+    const delegate = (tx as unknown as RampTransactionDelegate).rampTransaction;
+    return delegate.create({ data });
+  });
+}
+
+/**
+ * Apply a status reconciliation update atomically.
+ */
+async function updateRampTransactionStatus(
+  id: string,
+  status: string,
+  moreInfoUrl: string | null
+): Promise<RampTransactionRecord> {
+  return runInTransaction(async (tx) => {
+    const delegate = (tx as unknown as RampTransactionDelegate).rampTransaction;
+    return delegate.update({
+      where: { id },
+      data: { status, moreInfoUrl },
+    });
+  });
+}
+
 async function initiate(type: 'deposit' | 'withdraw', opts: Sep24InitOpts): Promise<Sep24Result> {
   return fiatRampCircuitBreaker.fire(async () => {
     const { anchorDomain, stellarAccount, assetCode, assetIssuer, amount, userId } = opts;
@@ -155,19 +196,17 @@ async function initiate(type: 'deposit' | 'withdraw', opts: Sep24InitOpts): Prom
     if (!res.ok) throw new Error(`SEP-24 ${type} failed: ${res.status}`);
     const { id: anchorId, url: interactiveUrl } = (await res.json()) as { id: string; url: string };
 
-    const record = await rampDb.rampTransaction.create({
-      data: {
-        userId,
-        type,
-        anchorDomain,
-        stellarAccount,
-        assetCode,
-        assetIssuer: assetIssuer ?? null,
-        amount: amount ?? null,
-        anchorId,
-        status: 'pending_user_transfer_start',
-        interactiveUrl,
-      },
+    const record = await createRampTransaction({
+      userId,
+      type,
+      anchorDomain,
+      stellarAccount,
+      assetCode,
+      assetIssuer: assetIssuer ?? null,
+      amount: amount ?? null,
+      anchorId,
+      status: 'pending_user_transfer_start',
+      interactiveUrl,
     });
 
     logger.info('[sep24] initiated', { type, anchorId, userId });
@@ -211,10 +250,11 @@ export async function syncTransactionStatus(id: string): Promise<RampTransaction
       transaction: { status: string; more_info_url?: string };
     };
 
-    const updated: RampTransactionRecord = await rampDb.rampTransaction.update({
-      where: { id },
-      data: { status: transaction.status, moreInfoUrl: transaction.more_info_url ?? null },
-    });
+    const updated: RampTransactionRecord = await updateRampTransactionStatus(
+      id,
+      transaction.status,
+      transaction.more_info_url ?? null
+    );
 
     logger.info('[sep24] status synced', { id, status: transaction.status });
     return updated;

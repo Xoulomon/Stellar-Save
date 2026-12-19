@@ -18,6 +18,7 @@
  */
 import { Counter, Gauge } from 'prom-client';
 
+import { config } from './config';
 import { logger } from './logger';
 import { registry } from './metrics';
 import { prisma } from './prisma_client';
@@ -80,7 +81,7 @@ const DEFAULT_CONFIG: MonitorConfig = {
   errorSpikeThreshold: 5,
   revertThreshold: 3,
   rollingWindowMs: 5 * 60 * 1000,
-  pollIntervalMs: 60 * 1000,
+  pollIntervalMs: config.onChainMonitor.pollIntervalMs,
 };
 
 // ── Event-type helpers ────────────────────────────────────────────────────────

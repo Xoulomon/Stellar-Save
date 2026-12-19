@@ -2,6 +2,7 @@ import { IpfsClient } from './client';
 import { PinningQueue } from './pinning_queue';
 import { PinningService } from './pinning_service';
 import { logger } from '../logger';
+import { config } from '../config';
 
 export interface IpfsMonitorAlert {
   id: string;
@@ -20,7 +21,11 @@ export class IpfsMonitor {
   private alerts: IpfsMonitorAlert[] = [];
   private checkIntervalMs: number;
 
-  constructor(ipfs?: IpfsClient, pinning?: PinningService, checkIntervalMs = 60000) {
+  constructor(
+    ipfs?: IpfsClient,
+    pinning?: PinningService,
+    checkIntervalMs = config.ipfsMonitorCheckIntervalMs,
+  ) {
     this.ipfs = ipfs ?? new IpfsClient();
     this.pinning = pinning ?? new PinningService(this.ipfs);
     this.checkIntervalMs = checkIntervalMs;

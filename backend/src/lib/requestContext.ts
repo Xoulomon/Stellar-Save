@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { Request, Response } from 'express';
 
+import { config } from '../config';
+
 export interface RequestContext {
   correlationId?: string;
   requestId?: string;
@@ -45,9 +47,13 @@ function firstHeaderValue(value: string | string[] | undefined): string | undefi
 }
 
 export function getRequestCorrelationId(req?: Request): string | undefined {
-  const headerCorrelationId = firstHeaderValue(req?.headers?.['x-correlation-id']);
-  const headerRequestId = firstHeaderValue(req?.headers?.['x-request-id']);
-  const responseHeader = req?.res?.getHeader?.('x-correlation-id');
+  const headerCorrelationId = firstHeaderValue(
+    req?.headers?.[config.correlationIdHeader] as string | string[] | undefined
+  );
+  const headerRequestId = firstHeaderValue(
+    req?.headers?.[config.requestIdHeader] as string | string[] | undefined
+  );
+  const responseHeader = req?.res?.getHeader?.(config.correlationIdHeader);
   const responseCorrelationId = firstHeaderValue(
     typeof responseHeader === 'string' || Array.isArray(responseHeader)
       ? responseHeader
@@ -59,9 +65,9 @@ export function getRequestCorrelationId(req?: Request): string | undefined {
 
 export function attachCorrelationId(req: Request, res: Response): string {
   const correlationId = getRequestCorrelationId(req) || createCorrelationId();
-  res.setHeader('x-correlation-id', correlationId);
-  if (!res.getHeader('x-request-id')) {
-    res.setHeader('x-request-id', correlationId);
+  res.setHeader(config.correlationIdHeader, correlationId);
+  if (!res.getHeader(config.requestIdHeader)) {
+    res.setHeader(config.requestIdHeader, correlationId);
   }
   return correlationId;
 }
@@ -75,9 +81,9 @@ export function getPropagationHeaders(
   const requestId = context.requestId ?? correlationId;
   const traceId = context.traceId ?? correlationId;
 
-  if (correlationId) headers['x-correlation-id'] = correlationId;
-  if (requestId) headers['x-request-id'] = requestId;
-  if (traceId) headers['x-trace-id'] = traceId;
-  if (context.spanId) headers['x-span-id'] = context.spanId;
+  if (correlationId) headers[config.correlationIdHeader] = correlationId;
+  if (requestId) headers[config.requestIdHeader] = requestId;
+  if (traceId) headers[config.traceIdHeader] = traceId;
+  if (context.spanId) headers[config.spanIdHeader] = context.spanId;
   return headers;
 }

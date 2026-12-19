@@ -46,6 +46,9 @@ import { config } from './config';
 import { logger } from './logger';
 import { registry } from './metrics';
 
+// All environment configuration is sourced from the validated `config` module
+// (see ./config.ts). Do not read `process.env` directly in this file.
+
 import type { IncomingMessage, Server as HttpServer } from 'http';
 
 // ── Constants ─────────────────────────────────────────────────────────────────

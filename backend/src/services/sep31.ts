@@ -4,9 +4,11 @@
  * Implements the sending-anchor flow: quote → validate compliance → send → reconcile.
  */
 
+import { config } from '../config';
 import { fetchWithCorrelationId } from '../lib/http';
 import { logger } from '../logger';
 import { prisma } from '../prisma_client';
+import { runInTransaction } from '../lib/transaction';
 
 export interface Sep31QuoteOpts {
   anchorDomain: string;
@@ -61,7 +63,10 @@ async function fetchToml(anchorDomain: string): Promise<Record<string, string>> 
 
 async function getDirectPaymentServer(anchorDomain: string): Promise<string> {
   const toml = await fetchToml(anchorDomain);
-  return toml['DIRECT_PAYMENT_SERVER'] ?? `https://${anchorDomain}/sep31`;
+  return (
+    toml['DIRECT_PAYMENT_SERVER'] ??
+    config.sep31.directPaymentServerBase(anchorDomain)
+  );
 }
 
 /**
@@ -108,7 +113,9 @@ export async function getQuote(opts: Sep31QuoteOpts): Promise<Sep31Quote> {
   return {
     rate: body.rate ?? '1',
     fee: body.fee ?? '0',
-    expiresAt: body.expires_at ?? new Date(Date.now() + 3600_000).toISOString(),
+    expiresAt:
+      body.expires_at ??
+      new Date(Date.now() + config.sep31.quoteTtlMs).toISOString(),
   };
 }
 
@@ -160,22 +167,24 @@ export async function sendPayment(opts: Sep31SendOpts): Promise<Sep31SendResult>
       update: (args: unknown) => Promise<unknown>;
     };
   }
-  const db = prisma as unknown as CrossBorderPaymentDelegate;
 
-  const record = await db.crossBorderPayment.create({
-    data: {
-      anchorDomain,
-      sendAssetCode,
-      receiveAssetCode,
-      amount,
-      senderId,
-      receiverId,
-      anchorTxId: body.id,
-      status: 'pending',
-      stellarAccount: body.stellar_account_id,
-      stellarMemo: body.stellar_memo ?? null,
-      groupId: groupId ?? null,
-    },
+  const record = await runInTransaction(async (tx) => {
+    const db = tx as unknown as CrossBorderPaymentDelegate;
+    return db.crossBorderPayment.create({
+      data: {
+        anchorDomain,
+        sendAssetCode,
+        receiveAssetCode,
+        amount,
+        senderId,
+        receiverId,
+        anchorTxId: body.id,
+        status: 'pending',
+        stellarAccount: body.stellar_account_id,
+        stellarMemo: body.stellar_memo ?? null,
+        groupId: groupId ?? null,
+      },
+    });
   });
 
   logger.info('[sep31] payment initiated', { anchorTxId: body.id, groupId });
@@ -204,7 +213,10 @@ export async function getPaymentStatus(
     };
   }
   const db = prisma as unknown as Sep31Db;
-  const record = await db.crossBorderPayment.findUnique({ where: { id } });
+  const record = await runInTransaction(async (tx) => {
+    const txDb = tx as unknown as Sep31Db;
+    return txDb.crossBorderPayment.findUnique({ where: { id } });
+  });
   if (!record) throw new Error(`CrossBorderPayment ${id} not found`);
 
   if (!record.anchorTxId) return { id, status: record.status };
@@ -223,9 +235,12 @@ export async function getPaymentStatus(
   const completedAt = body.transaction?.completed_at;
 
   if (anchorStatus !== record.status) {
-    await db.crossBorderPayment.update({
-      where: { id },
-      data: { status: anchorStatus },
+    await runInTransaction(async (tx) => {
+      const txDb = tx as unknown as Sep31Db;
+      await txDb.crossBorderPayment.update({
+        where: { id },
+        data: { status: anchorStatus },
+      });
     });
     logger.info('[sep31] status reconciled', { id, from: record.status, to: anchorStatus });
   }

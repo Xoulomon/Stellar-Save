@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { config } from '../config';
 import { logger } from '../logger';
 import { errorEnvelope } from '../lib/response-envelope';
 
@@ -70,6 +71,7 @@ export class ValidationMiddleware {
           logger.warn('[validation] Schema validation failed', {
             errors,
             endpoint: req.path,
+            environment: config.nodeEnv,
           });
 
           return res.status(400).json(
@@ -101,6 +103,7 @@ export class ValidationMiddleware {
           logger.warn('[validation] Body validation failed', {
             errors,
             endpoint: req.path,
+            environment: config.nodeEnv,
           });
 
           return res.status(400).json(
@@ -132,6 +135,7 @@ export class ValidationMiddleware {
           logger.warn('[validation] Query validation failed', {
             errors,
             endpoint: req.path,
+            environment: config.nodeEnv,
           });
 
           return res.status(400).json(
@@ -163,6 +167,7 @@ export class ValidationMiddleware {
           logger.warn('[validation] Params validation failed', {
             errors,
             endpoint: req.path,
+            environment: config.nodeEnv,
           });
 
           return res.status(400).json(

@@ -3,10 +3,14 @@
  * Separates job scheduling from handler logic.
  */
 
+import { CronJob } from 'cron';
+
+import { config } from '../config';
+import { jobRetryPolicy, withRetry } from '../lib/retry_policies';
 import { StellarClient } from '../lib/stellar_client';
 import { logger } from '../logger';
 import { KeeperHandler } from './handlers/keeper.handler';
-import { JobQueue, jobRetryPolicy } from './job_queue';
+import { JobQueue } from './job_queue';
 
 import type { IStellarClient } from '../lib/stellar_client';
 
@@ -45,6 +49,11 @@ export class KeeperJob {
           error: String(err),
         }),
     });
+  }
+
+  /** Resolves the RPC URL from validated config when no client/URL was injected. */
+  private resolveRpcUrl(): string {
+    return config.stellar.rpcUrl;
   }
 
   start(schedule: string): void {
@@ -121,10 +130,11 @@ export class KeeperJob {
 export function startKeeperJob(
   schedule: string,
   contractId: string,
-  rpcUrlOrClient: string | IStellarClient,
+  rpcUrlOrClient?: string | IStellarClient,
   dbClient?: unknown
 ): KeeperJob {
-  const job = new KeeperJob(contractId, rpcUrlOrClient, dbClient);
+  const clientOrUrl = rpcUrlOrClient ?? config.stellar.rpcUrl;
+  const job = new KeeperJob(contractId, clientOrUrl, dbClient);
   job.start(schedule);
   return job;
 }

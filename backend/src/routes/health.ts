@@ -19,6 +19,7 @@
 
 import { Router } from 'express';
 
+import { config } from '../config';
 import { logger } from '../logger';
 
 import type { Request, Response } from 'express';
@@ -89,8 +90,8 @@ export function createDatabaseCheck(client: {
  * ledger state, which keeps the readiness probe safe to poll frequently.
  */
 export function createRpcCheck(
-  rpcUrl: string,
-  timeoutMs: number = 3000
+  rpcUrl: string = config.SOROBAN_RPC_URL,
+  timeoutMs: number = config.HEALTH_RPC_TIMEOUT_MS
 ): () => Promise<DependencyStatus> {
   return async (): Promise<DependencyStatus> => {
     const start = Date.now();

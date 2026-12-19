@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { AppError, statusCodeOf, toEnvelope } from './errors';
 import { logger } from './logger';
 import { attachCorrelationId, getCorrelationId } from './requestContext';
+import { config } from '../config';
 
 import type { Request, Response, NextFunction } from 'express';
 

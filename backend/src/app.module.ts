@@ -1,6 +1,7 @@
 import { Global, Module, Logger } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
+import { validateEnv } from './config';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BackupModule } from './modules/backup/backup.module';
@@ -9,6 +10,8 @@ import { IndexerModule } from './modules/indexer/indexer.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhookModule } from './modules/webhooks/webhook.module';
+import { CacheModule } from './cacheMiddleware';
+import { RateLimiterModule } from './rate_limiter';
 import { PrismaService } from './prisma/prisma.service';
 import { AppLoggerService } from './common/logger/app-logger.service';
 import { validateConfig } from './config/validate-config';
@@ -25,8 +28,13 @@ import { validateConfig } from './config/validate-config';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
-      validate: validateConfig,
+      validate: (config: Record<string, unknown>) => {
+        const validated = validateConfig(config);
+        return validateEnv(validated as Record<string, unknown>);
+      },
     }),
+    RateLimiterModule,
+    CacheModule,
   ],
   providers: [
     PrismaService,

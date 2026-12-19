@@ -1,6 +1,7 @@
 import { withRetry } from '@stellar-save/shared-utils';
 
 import { PrismaClient } from '../generated/prisma/client';
+import { runInTransaction } from '../lib/transaction';
 import { horizonRetryPolicy } from '../lib/retry_policies';
 import { logger as defaultLogger } from '../logger';
 
@@ -168,9 +169,13 @@ export class HorizonIndexer {
           continue;
         }
 
-        for (const tx of records) {
-          await this.storeTx(tx);
-        }
+        // Persist the whole page atomically so a mid-page failure rolls back
+        // and the cursor is not advanced past unindexed transactions.
+        await runInTransaction(this.prisma, async (tx) => {
+          for (const record of records) {
+            await this.storeTx(record, tx);
+          }
+        });
 
         // Advance cursor to the paging_token of the last record processed
         cursor = records[records.length - 1].paging_token;
@@ -199,10 +204,16 @@ export class HorizonIndexer {
     return 'now';
   }
 
-  /** Upsert one transaction; the unique constraint on txHash provides deduplication. */
-  private async storeTx(tx: HorizonTx): Promise<void> {
+  /**
+   * Upsert one transaction; the unique constraint on txHash provides deduplication.
+   * Runs on the supplied transaction client so the caller controls atomicity.
+   */
+  private async storeTx(
+    tx: HorizonTx,
+    client: Pick<PrismaClient, 'indexedTransaction'> = this.prisma
+  ): Promise<void> {
     try {
-      await this.prisma.indexedTransaction.upsert({
+      await client.indexedTransaction.upsert({
         where: { txHash: tx.hash },
         // On conflict: do nothing — duplicate is already stored
         update: {},

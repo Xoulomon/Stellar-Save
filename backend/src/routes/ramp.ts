@@ -1,5 +1,6 @@
 import { Router } from 'express';
 
+import { config } from '../config';
 import { rampProtection } from '../fiat_ramp_protection';
 import { AppError } from '../lib/errors';
 import { logger } from '../logger';
@@ -12,6 +13,7 @@ import {
   getTransaction,
   CircuitBreakerOpenError,
 } from '../services/sep24';
+import { runInTransaction } from '../lib/transaction';
 
 import type { AuthenticatedRequest } from '../modules/auth/auth_middleware';
 import type { Response, NextFunction } from 'express';
@@ -47,14 +49,16 @@ export function createRampRouter(): Router {
         );
       }
       try {
-        const result = await initiateDeposit({
-          anchorDomain,
-          assetCode,
-          assetIssuer,
-          amount,
-          stellarAccount,
-          userId: req.walletAddress!,
-        });
+        const result = await runInTransaction(async () =>
+          initiateDeposit({
+            anchorDomain,
+            assetCode,
+            assetIssuer,
+            amount,
+            stellarAccount,
+            userId: req.walletAddress!,
+          })
+        );
         return res.status(201).json(result);
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
@@ -110,14 +114,16 @@ export function createRampRouter(): Router {
         );
       }
       try {
-        const result = await initiateWithdraw({
-          anchorDomain,
-          assetCode,
-          assetIssuer,
-          amount,
-          stellarAccount,
-          userId: req.walletAddress!,
-        });
+        const result = await runInTransaction(async () =>
+          initiateWithdraw({
+            anchorDomain,
+            assetCode,
+            assetIssuer,
+            amount,
+            stellarAccount,
+            userId: req.walletAddress!,
+          })
+        );
         return res.status(201).json(result);
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
@@ -152,7 +158,7 @@ export function createRampRouter(): Router {
     rampProtection({ velocityCheck: false }),
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
-        const record = await syncTransactionStatus(req.params.id);
+        const record = await runInTransaction(async () => syncTransactionStatus(req.params.id));
         return res.json(record);
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : String(err);
@@ -186,6 +192,9 @@ export function createRampRouter(): Router {
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       try {
         const record = await getTransaction(req.params.id);
+        if (config.ramp?.enabled === false) {
+          return next(new AppError('RAMP_DISABLED', 'Fiat ramp is disabled', 503));
+        }
         return res.json(record);
       } catch (err: unknown) {
         return next(

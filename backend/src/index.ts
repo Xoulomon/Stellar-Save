@@ -1,8 +1,11 @@
+// Imported first so env validation runs before any other module initializes.
 import { config } from './config';
 import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware, notFoundMiddleware } from './middleware/error';
 import { bootstrapKeys } from './key_rotation_service';
+import { rateLimiter } from './rate_limiter';
+import { cacheService } from './cacheMiddleware';
 import { notificationsModule } from './modules/notifications';
 import { analyticsModule } from './modules/analytics';
 import { usersModule } from './modules/users';
@@ -41,6 +44,10 @@ export async function start(
   logger.info('backend service starting', { port: PORT });
 
   await bootstrapKeys();
+
+  // Initialize shared infrastructure before serving traffic.
+  await rateLimiter.init();
+  await cacheService.init();
 
   // Domain modules are registered in dependency order: users and groups first,
   // then notifications and analytics which depend on them.
@@ -96,4 +103,4 @@ export function buildMiddlewareChain(routeHandlers: RequestHandler[] = []): Requ
   return [requestId, ...routeHandlers, notFoundMiddleware, errorMiddleware];
 }
 
-export { start, requestId, errorMiddleware, notFoundMiddleware };
+export { start, requestId, errorMiddleware, notFoundMiddleware, rateLimiter, cacheService };

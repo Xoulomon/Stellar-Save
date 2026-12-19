@@ -3,6 +3,8 @@
  * Enables dependency injection and unit testing without live network calls.
  */
 
+import { config } from '../config';
+
 export interface IStellarClient {
   executePayoutsBatch(groupIds: string[], contractId: string): Promise<void>;
 }
@@ -10,7 +12,7 @@ export interface IStellarClient {
 export class StellarClient implements IStellarClient {
   private rpcUrl: string;
 
-  constructor(rpcUrl: string) {
+  constructor(rpcUrl: string = config.stellarRpcUrl) {
     this.rpcUrl = rpcUrl;
   }
 

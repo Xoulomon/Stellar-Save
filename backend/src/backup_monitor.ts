@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 
+import { config } from './config';
 import { fetchWithCorrelationId } from './lib/http';
 import { logger } from './logger';
 
@@ -16,6 +17,7 @@ export interface MonitorConfig {
 const DEFAULT_CONFIG: MonitorConfig = {
   maxBackupAgeMs: 25 * 60 * 60 * 1000,
   checkIntervalMs: 30 * 60 * 1000,
+  alertWebhookUrl: config.backupAlertWebhookUrl,
 };
 
 export class BackupMonitor {

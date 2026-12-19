@@ -1,3 +1,7 @@
+import { Request, Response, NextFunction } from 'express';
+import { logger } from './logger';
+import { config } from '../config';
+
 /**
  * Compatibility layer for the legacy error handler.
  *

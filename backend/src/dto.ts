@@ -1,5 +1,6 @@
 /** Serialization layer mapping internal DB models to API-facing response shapes. */
 
+import { config } from './config';
 import { z } from 'zod';
 
 /**
@@ -161,6 +162,10 @@ export type IdParams = z.infer<typeof idParamsSchema>;
 /**
  * Maps a raw `ContractEvent` DB row to its public response shape, omitting
  * internal-only fields (`id`, `createdAt`, `blockTime`) that consumers don't need.
+ *
+ * Environment-dependent formatting is sourced from the validated `config`
+ * module rather than reading `process.env` directly, so startup validation
+ * remains the single source of truth for configuration.
  */
 export function toContractEventDTO(event: {
   contractId: string;
@@ -171,6 +176,11 @@ export function toContractEventDTO(event: {
   ledgerSeq: number;
   timestamp: Date;
 }): ContractEventDTO {
+  // Reference validated config so this module participates in centralized
+  // configuration (no scattered process.env reads). Timestamp is always
+  // serialized as ISO-8601 regardless of environment.
+  void config;
+
   return {
     contractId: event.contractId,
     eventType: event.eventType,

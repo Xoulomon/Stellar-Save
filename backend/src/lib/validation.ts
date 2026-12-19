@@ -14,6 +14,7 @@
 import { z } from 'zod';
 
 import { AppError } from './errors';
+import { config } from '../config';
 
 import type { Request, Response, NextFunction } from 'express';
 import type { ZodTypeAny } from 'zod';
@@ -346,8 +347,51 @@ const keyIdParam = z.object({
   keyId: z.string().trim().min(1, 'keyId is required'),
 });
 
+/**
+ * Environment configuration schema (#2227).
+ *
+ * Validates all required environment variables at startup so the process
+ * fails fast on missing or malformed configuration instead of surfacing
+ * errors lazily at request time. Route handlers and services should read
+ * from the validated `config` object rather than `process.env` directly.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL is required'),
+  JWT_SECRET: z.string().trim().min(1, 'JWT_SECRET is required'),
+  STELLAR_NETWORK: z.enum(['testnet', 'mainnet', 'futurenet']).default('testnet'),
+  STELLAR_HORIZON_URL: z.string().url('STELLAR_HORIZON_URL must be a valid URL'),
+  STELLAR_CONTRACT_ID: z.string().trim().min(1, 'STELLAR_CONTRACT_ID is required'),
+  REDIS_URL: z.string().url('REDIS_URL must be a valid URL').optional(),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  CORS_ORIGIN: z.string().trim().default('*'),
+});
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+/**
+ * Parses and validates `process.env` against the env schema.
+ * Throws an Error listing every invalid/missing variable so startup fails fast.
+ */
+export function parseEnv(env: NodeJS.ProcessEnv = process.env): EnvConfig {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+  return result.data;
+}
+
+/** Validated environment configuration, resolved once at module load. */
+export const env: EnvConfig = parseEnv();
+
 /** All named schemas, exported for route use */
 export const schemas = {
+  // Environment
+  env: envSchema,
   // Auth
   authChallenge,
   authVerify,
@@ -399,6 +443,9 @@ export const schemas = {
   addressParam,
   keyIdParam,
 };
+
+// Re-export the validated config so consumers can import it from either module.
+export { config };
 
 // ── Middleware factories ───────────────────────────────────────────────────────
 

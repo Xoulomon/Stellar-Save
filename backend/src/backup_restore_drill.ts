@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 
+import { config } from './config';
 import { fetchWithCorrelationId } from './lib/http';
 import { logger } from './logger';
 import {
@@ -105,9 +106,10 @@ export class BackupRestoreDrill {
   }
 
   private async sendAlert(alert: RestoreDrillAlert): Promise<void> {
-    if (!this.config.alertWebhookUrl) return;
+    const webhookUrl = this.config.alertWebhookUrl ?? config.backupRestoreDrillAlertWebhookUrl;
+    if (!webhookUrl) return;
     try {
-      await fetchWithCorrelationId(this.config.alertWebhookUrl, {
+      await fetchWithCorrelationId(webhookUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(alert),

@@ -4,6 +4,8 @@ import { logger } from '../logger';
 import { prisma } from '../prisma_client';
 import { AnalyticsHandler } from './handlers/analytics.handler';
 import { jobRetryPolicy } from '../lib/retry_policies';
+import { runInTransaction } from '../lib/transaction';
+import { config } from '../config';
 import { jobQueue, JobQueue } from '../lib/job_queue';
 
 export const ANALYTICS_RESYNC_JOB_NAME = 'analytics_resync';
@@ -16,14 +18,16 @@ export interface AnalyticsResyncJobDeps {
 }
 
 export function startAnalyticsResyncJob(
-  schedule = '0 * * * *',
+  schedule = config.analyticsResyncSchedule,
   deps: AnalyticsResyncJobDeps = {},
 ): cron.ScheduledTask {
   const queue = deps.queue ?? jobQueue;
   const handler = deps.handler ?? new AnalyticsHandler(prisma);
 
   queue.register(ANALYTICS_RESYNC_JOB_NAME, async () => {
-    await jobRetryPolicy.execute(() => handler.execute(25));
+    await jobRetryPolicy.execute(() =>
+      runInTransaction((tx) => handler.execute(25, tx)),
+    );
   });
 
   const task = cron.schedule(schedule, async () => {

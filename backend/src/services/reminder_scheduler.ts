@@ -8,6 +8,73 @@
  * Issue #1301
  */
 
+import { config } from '../config';
+import { runInTransaction } from '../utils/transaction';
+import type { PrismaClient } from '@prisma/client';
+
+export interface ReminderSchedulerDeps {
+  prisma: PrismaClient;
+}
+
+export interface ReminderJobRecord {
+  id: string;
+  contributionId: string;
+  window: string;
+  scheduledTime: Date;
+  isMuted: boolean;
+  skipReason?: string;
+}
+
+/**
+ * Persist a batch of calculated reminder slots for a contribution.
+ * The delete + create sequence is wrapped in a single transaction so a
+ * failure mid-way never leaves the contribution without reminder jobs.
+ */
+export async function persistReminderSchedules(
+  deps: ReminderSchedulerDeps,
+  contributionId: string,
+  slots: ScheduledSlot[]
+): Promise<ReminderJobRecord[]> {
+  return runInTransaction(deps.prisma, async (tx) => {
+    await tx.reminderJob.deleteMany({ where: { contributionId } });
+
+    const created: ReminderJobRecord[] = [];
+    for (const slot of slots) {
+      const job = await tx.reminderJob.create({
+        data: {
+          contributionId,
+          window: slot.window,
+          scheduledTime: slot.scheduledTime,
+          isMuted: slot.isMuted,
+          skipReason: slot.skipReason ?? null,
+        },
+      });
+      created.push({
+        id: job.id,
+        contributionId: job.contributionId,
+        window: job.window,
+        scheduledTime: job.scheduledTime,
+        isMuted: job.isMuted,
+        ...(job.skipReason ? { skipReason: job.skipReason } : {}),
+      });
+    }
+
+    return created;
+  });
+}
+
+/**
+ * Recalculate and persist reminder schedules for a contribution deadline.
+ */
+export async function scheduleContributionReminders(
+  deps: ReminderSchedulerDeps,
+  contributionId: string,
+  options: ScheduleReminderOptions
+): Promise<ReminderJobRecord[]> {
+  const slots = calculateReminderSchedules(options);
+  return persistReminderSchedules(deps, contributionId, slots);
+}
+
 export interface ReminderPreferences {
   emailNotifications?: boolean;
   contributionReminders?: boolean;
@@ -135,8 +202,8 @@ export function adjustTimeForTimezone(baseDate: Date, targetTime: string, timezo
  */
 export function calculateReminderSchedules(options: ScheduleReminderOptions): ScheduledSlot[] {
   const { deadline, preferences, now = new Date() } = options;
-  const leadHoursList = preferences?.leadHours ?? [48, 24];
-  const timezone = preferences?.timezone ?? 'UTC';
+  const leadHoursList = preferences?.leadHours ?? config.reminders.defaultLeadHours;
+  const timezone = preferences?.timezone ?? config.reminders.defaultTimezone;
   const slots: ScheduledSlot[] = [];
 
   // Check global user mute / opt-out status

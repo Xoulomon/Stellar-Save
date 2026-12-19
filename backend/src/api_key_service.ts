@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 
+import { config } from './config';
 import { logger } from './logger';
 import { prisma } from './prisma_client';
+import { runInTransaction } from './transaction';
 
 export const API_KEY_PREFIX = 'ss_';
 export const KEY_HASH_ALGORITHM = 'sha256';
@@ -60,15 +62,20 @@ export interface ApiKeyServiceDeps {
     error: (...a: unknown[]) => void;
     warn: (...a: unknown[]) => void;
   };
+  transaction?: <T>(fn: (tx: ApiKeyDb) => Promise<T>) => Promise<T>;
 }
 
 export class ApiKeyService {
   private readonly db: ApiKeyDb;
   private readonly log: NonNullable<ApiKeyServiceDeps['logger']>;
+  private readonly transaction: <T>(fn: (tx: ApiKeyDb) => Promise<T>) => Promise<T>;
 
   constructor(deps?: ApiKeyServiceDeps) {
     this.db = deps?.db ?? (prisma as ApiKeyDb);
     this.log = deps?.logger ?? logger;
+    this.transaction =
+      deps?.transaction ??
+      ((fn) => runInTransaction(this.db, fn, { logger: this.log }));
   }
 
   async generateKey(
@@ -89,17 +96,35 @@ export class ApiKeyService {
     const keyPrefix = maskApiKey(fullKey);
 
     const rateLimit = DEFAULT_RATE_LIMITS[tier] ?? DEFAULT_RATE_LIMITS.free;
+    const defaultExpiryDays = config.apiKeyDefaultExpiryDays;
+    const expiresAt =
+      defaultExpiryDays > 0 ? new Date(Date.now() + defaultExpiryDays * 24 * 60 * 60 * 1000) : undefined;
 
-    const apiKey: ApiKeyInfo = await this.db.apiKey.create({
-      data: {
-        keyHash,
-        keyPrefix,
-        userId,
-        name,
-        tier,
-        rateLimit,
-        isActive: true,
-      },
+    const apiKey: ApiKeyInfo = await this.transaction(async (tx) => {
+      const created: ApiKeyInfo = await tx.apiKey.create({
+        data: {
+          keyHash,
+          keyPrefix,
+          userId,
+          name,
+          tier,
+          rateLimit,
+          isActive: true,
+          ...(expiresAt ? { expiresAt } : {}),
+        },
+      });
+
+      // Seed an initial usage record so key creation and audit trail stay atomic.
+      await tx.apiKeyUsage.create({
+        data: {
+          keyId: created.id,
+          endpoint: 'api_key:create',
+          method: 'POST',
+          statusCode: 201,
+        },
+      });
+
+      return created;
     });
 
     this.log.info('API key generated', { userId, tier });
@@ -127,9 +152,11 @@ export class ApiKeyService {
       return { valid: false };
     }
 
-    await this.db.apiKey.update({
-      where: { id: apiKey.id },
-      data: { lastUsedAt: new Date() },
+    await this.transaction(async (tx) => {
+      await tx.apiKey.update({
+        where: { id: apiKey.id },
+        data: { lastUsedAt: new Date() },
+      });
     });
 
     return { valid: true, keyId: apiKey.id, userId: apiKey.userId, rateLimit: apiKey.rateLimit };
@@ -145,9 +172,19 @@ export class ApiKeyService {
 
   async revokeKey(keyId: string): Promise<void> {
     if (!keyId) return;
-    await this.db.apiKey.update({
-      where: { id: keyId },
-      data: { isActive: false },
+    await this.transaction(async (tx) => {
+      await tx.apiKey.update({
+        where: { id: keyId },
+        data: { isActive: false },
+      });
+      await tx.apiKeyUsage.create({
+        data: {
+          keyId,
+          endpoint: 'api_key:revoke',
+          method: 'DELETE',
+          statusCode: 200,
+        },
+      });
     });
     this.log.info('API key revoked', { keyId });
   }
@@ -213,8 +250,14 @@ export class ApiKeyService {
     method: string,
     statusCode: number
   ): Promise<void> {
-    await this.db.apiKeyUsage.create({
-      data: { keyId, endpoint, method, statusCode },
+    await this.transaction(async (tx) => {
+      await tx.apiKeyUsage.create({
+        data: { keyId, endpoint, method, statusCode },
+      });
+      await tx.apiKey.update({
+        where: { id: keyId },
+        data: { lastUsedAt: new Date() },
+      });
     });
   }
 

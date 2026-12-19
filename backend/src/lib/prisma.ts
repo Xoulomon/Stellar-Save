@@ -10,9 +10,64 @@
  * queries (#2070). These helpers always operate on the canonical singleton so
  * that batched reads share the same connection pool and read-replica routing.
  */
+import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma_client';
 
 export { prisma, disconnectPrisma } from '../prisma_client';
+
+/**
+ * The transactional Prisma client handed to callbacks executed inside
+ * {@link runInTransaction}. Repository/service helpers should accept this type
+ * (or a union with the full client) so they can participate in a transaction
+ * instead of reaching for the global singleton.
+ */
+export type TransactionClient = Prisma.TransactionClient;
+
+/**
+ * Options accepted by {@link runInTransaction}. Mirrors the subset of
+ * `prisma.$transaction` options the service relies on, with sensible defaults
+ * for interactive transactions.
+ */
+export interface TransactionOptions {
+  /** Maximum time (ms) the transaction may run before being rolled back. */
+  timeout?: number;
+  /** Maximum time (ms) to wait for a connection/transaction slot. */
+  maxWait?: number;
+  /** Transaction isolation level. */
+  isolationLevel?: Prisma.TransactionIsolationLevel;
+}
+
+/** Default interactive transaction timeout (ms). */
+export const DEFAULT_TRANSACTION_TIMEOUT = 10_000;
+/** Default time (ms) to wait for a transaction slot. */
+export const DEFAULT_TRANSACTION_MAX_WAIT = 5_000;
+
+/**
+ * Runs `fn` inside a single interactive Prisma transaction.
+ *
+ * All writes performed through the provided `tx` client are committed
+ * atomically; if `fn` throws (or the transaction times out) every write is
+ * rolled back and the error is re-thrown to the caller.
+ *
+ * @param fn - Callback receiving the transactional client.
+ * @param options - Optional timeout / maxWait / isolation overrides.
+ * @returns The value resolved by `fn`.
+ */
+export async function runInTransaction<T>(
+  fn: (tx: TransactionClient) => Promise<T>,
+  options: TransactionOptions = {},
+): Promise<T> {
+  const { timeout = DEFAULT_TRANSACTION_TIMEOUT, maxWait = DEFAULT_TRANSACTION_MAX_WAIT, isolationLevel } = options;
+
+  return prisma.$transaction(
+    (tx) => fn(tx),
+    {
+      timeout,
+      maxWait,
+      ...(isolationLevel ? { isolationLevel } : {}),
+    },
+  );
+}
 
 /**
  * Minimal structural type for the Prisma client used by the batching helpers.

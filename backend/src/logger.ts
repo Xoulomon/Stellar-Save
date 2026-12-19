@@ -25,6 +25,7 @@ export * from './lib/logger';
 export { logger as default } from './lib/logger';
 
 import { logger as baseLogger } from './lib/logger';
+import { config } from './config';
 
 /**
  * Injectable logger service (issue #2222).

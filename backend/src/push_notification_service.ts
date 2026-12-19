@@ -7,6 +7,9 @@ import { deviceTokenService } from './device_token_service';
 import { logger } from './logger';
 import type { NotificationProvider } from './notification_service';
 
+// All environment access is centralized in ./config (Issue #2227).
+// This module must never read process.env directly.
+
 /**
  * Unified push provider interface (Issue #1872).
  * Every push SDK call must go through an implementation of this interface.

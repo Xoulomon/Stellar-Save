@@ -2,11 +2,12 @@ import { IpfsClient } from './client';
 import { PinningQueue } from './pinning_queue';
 import { PinningService } from './pinning_service';
 import { logger } from '../logger';
-import redis from '../redis';
+import { config } from '../config';
+import { cacheService, CacheNamespace } from '../cacheMiddleware';
 
 const METADATA_CID_PREFIX = 'ipfs:group:cid';
 const METADATA_CACHE_PREFIX = 'ipfs:group:cache';
-const METADATA_CACHE_TTL = 300;
+const METADATA_CACHE_TTL = config.cache.groupMetadataTtlSeconds;
 
 export interface GroupMetadata {
   name?: string;
@@ -40,11 +41,16 @@ export class GroupMetadataCache {
     const payloadJson = JSON.stringify(payload);
     const result = await this.ipfs.add(payloadJson, `group-${groupId}-metadata.json`);
 
-    await redis.set(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`, result.cid);
-    await redis.setex(
-      `${METADATA_CACHE_PREFIX}:${contractId}:${groupId}`,
-      METADATA_CACHE_TTL,
-      payloadJson
+    await cacheService.set(
+      CacheNamespace.GroupMetadataCid,
+      `${contractId}:${groupId}`,
+      result.cid
+    );
+    await cacheService.set(
+      CacheNamespace.GroupMetadata,
+      `${contractId}:${groupId}`,
+      payload,
+      METADATA_CACHE_TTL
     );
 
     await this.pinning.pinContent(result.cid, groupId, contractId, 0);
@@ -63,22 +69,32 @@ export class GroupMetadataCache {
     groupId: string,
     contractId: string
   ): Promise<{ metadata: GroupMetadata | null; cid: string | null }> {
-    const cached = await redis.get(`${METADATA_CACHE_PREFIX}:${contractId}:${groupId}`);
+    const cached = await cacheService.get<GroupMetadata>(
+      CacheNamespace.GroupMetadata,
+      `${contractId}:${groupId}`
+    );
     if (cached) {
-      const cid = await redis.get(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`);
-      return { metadata: JSON.parse(cached as string) as GroupMetadata, cid };
+      const cid = await cacheService.get<string>(
+        CacheNamespace.GroupMetadataCid,
+        `${contractId}:${groupId}`
+      );
+      return { metadata: cached, cid };
     }
 
-    const cid = await redis.get(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`);
+    const cid = await cacheService.get<string>(
+      CacheNamespace.GroupMetadataCid,
+      `${contractId}:${groupId}`
+    );
     if (!cid) return { metadata: null, cid: null };
 
     try {
       const raw = await this.ipfs.cat(cid);
       const metadata = JSON.parse(raw) as GroupMetadata;
-      await redis.setex(
-        `${METADATA_CACHE_PREFIX}:${contractId}:${groupId}`,
-        METADATA_CACHE_TTL,
-        raw
+      await cacheService.set(
+        CacheNamespace.GroupMetadata,
+        `${contractId}:${groupId}`,
+        metadata,
+        METADATA_CACHE_TTL
       );
       await this.pinning.recordAccess(cid);
       return { metadata, cid };
@@ -94,20 +110,22 @@ export class GroupMetadataCache {
   }
 
   async invalidateMetadata(groupId: string, contractId: string): Promise<void> {
-    const cid = await redis.get(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`);
-    await redis.del(`${METADATA_CACHE_PREFIX}:${contractId}:${groupId}`);
+    const cid = await cacheService.get<string>(
+      CacheNamespace.GroupMetadataCid,
+      `${contractId}:${groupId}`
+    );
+    await cacheService.delete(CacheNamespace.GroupMetadata, `${contractId}:${groupId}`);
 
     if (cid) {
-      await this.pinning.unpinContent(cid as string, groupId, contractId);
-      await redis.del(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`);
+      await this.pinning.unpinContent(cid, groupId, contractId);
+      await cacheService.delete(CacheNamespace.GroupMetadataCid, `${contractId}:${groupId}`);
     }
 
     logger.info('Group metadata cache invalidated', { groupId, contractId });
   }
 
   async getCid(groupId: string, contractId: string): Promise<string | null> {
-    const cid = await redis.get(`${METADATA_CID_PREFIX}:${contractId}:${groupId}`);
-    return cid as string | null;
+    return cacheService.get<string>(CacheNamespace.GroupMetadataCid, `${contractId}:${groupId}`);
   }
 
   async getPinStatus(
@@ -134,16 +152,18 @@ export class GroupMetadataCache {
   }
 
   async refreshAllPins(contractId: string): Promise<{ refreshed: number; failed: number }> {
-    const keys = await redis.keys(`${METADATA_CID_PREFIX}:${contractId}:*`);
+    const entries = await cacheService.getNamespaceEntries<string>(
+      CacheNamespace.GroupMetadataCid,
+      `${contractId}:`
+    );
     let refreshed = 0;
     let failed = 0;
 
-    for (const key of keys) {
-      const groupId = key.replace(`${METADATA_CID_PREFIX}:${contractId}:`, '');
-      const cid = await redis.get(key);
+    for (const { key, value: cid } of entries) {
+      const groupId = key.slice(`${contractId}:`.length);
       if (cid) {
         try {
-          await this.pinning.refreshPin(cid as string, groupId, contractId);
+          await this.pinning.refreshPin(cid, groupId, contractId);
           refreshed++;
         } catch {
           failed++;
