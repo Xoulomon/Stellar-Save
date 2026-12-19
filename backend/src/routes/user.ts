@@ -4,6 +4,7 @@ import { jwtAuthMiddleware, requireSelf } from '../modules/auth/auth_middleware'
 import { AppError } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
 import { logger } from '../logger';
+import { runInTransaction } from '../lib/transaction';
 import { UserPreferenceManager } from '../user_preference_manager';
 
 import type { AuthenticatedRequest } from '../modules/auth/auth_middleware';
@@ -98,7 +99,9 @@ export function createUserRouter(): Router {
     requireSelf,
     async (req: AuthenticatedRequest, res, next: NextFunction) => {
       try {
-        const updated = await UserPreferenceManager.updatePreferences(req.walletAddress!, req.body);
+        const updated = await runInTransaction(async (tx) => {
+          return UserPreferenceManager.updatePreferences(req.walletAddress!, req.body, tx);
+        });
         return res.json({ message: 'Preferences updated', preferences: updated });
       } catch (error) {
         logger.error('Error updating user preferences', { error: String(error) });

@@ -1,5 +1,6 @@
 import { Gauge, Counter } from 'prom-client';
 
+import { config } from './config';
 import { registry } from './metrics';
 
 // ── GitHub Actions cost (minutes consumed) ────────────────────────────────────
@@ -93,4 +94,9 @@ export function updateCiCost(minutesUsed: number, minutesLimit: number): void {
   const billableMinutes = Math.max(0, minutesUsed - 2000);
   const costUsd = billableMinutes * 0.008;
   totalEstimatedMonthlyCostUsd.set({ component: 'ci' }, costUsd);
+}
+
+/** Update CI cost estimate using validated configuration defaults. */
+export function updateCiCostFromConfig(minutesUsed: number): void {
+  updateCiCost(minutesUsed, config.ciMinutesLimit);
 }

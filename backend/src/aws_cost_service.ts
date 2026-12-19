@@ -23,6 +23,10 @@ import { config } from './config';
 import logger from './logger';
 import { registry } from './metrics';
 
+// All AWS configuration is sourced from the validated config module so that
+// environment variables are parsed and validated once at startup.
+const awsRegion = config.aws.region;
+
 // ── Prometheus metrics ────────────────────────────────────────────────────────
 
 export const awsCostByService = new Gauge({
@@ -95,11 +99,11 @@ export interface CostReport {
 // ── Client setup ──────────────────────────────────────────────────────────────
 
 function makeCostExplorer(): CostExplorerClient {
-  return new CostExplorerClient({ region: config.aws.region });
+  return new CostExplorerClient({ region: awsRegion });
 }
 
 function makeComputeOptimizer(): ComputeOptimizerClient {
-  return new ComputeOptimizerClient({ region: config.aws.region });
+  return new ComputeOptimizerClient({ region: awsRegion });
 }
 
 // ── Cost Explorer helpers ─────────────────────────────────────────────────────

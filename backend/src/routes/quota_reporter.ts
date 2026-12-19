@@ -1,8 +1,9 @@
 import { Router } from 'express';
 
+import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { jwtAuthMiddleware } from '../modules/auth/auth_middleware';
-import { getQuotaUsage, getTierConfig, getConfiguredTiers } from '../redis_rate_limiter';
+import { getQuotaUsage, getTierConfig, getConfiguredTiers } from '../rate_limiter';
 
 import type { Request, Response, NextFunction } from 'express';
 
@@ -25,7 +26,7 @@ export function createQuotaReporterRouter(): Router {
         return;
       }
 
-      const tier = r.apiKey?.tier || 'pro';
+      const tier = r.apiKey?.tier || config.rateLimit.defaultTier;
       const usage = await getQuotaUsage(userId, tier);
 
       res.json({

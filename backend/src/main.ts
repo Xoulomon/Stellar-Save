@@ -1,13 +1,18 @@
+// Import the validated config module first so that startup fails fast on
+// missing or invalid environment variables before any other module loads.
+import { config } from './config';
+
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module';
-import { config } from './config';
 import { logger } from './logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware } from './middleware/errorMiddleware';
 import { notFoundMiddleware } from './middleware/notFoundMiddleware';
 import docsRouter from './docs';
+import { rateLimiter } from './rate_limiter';
+import { cacheService } from './cacheMiddleware';
 
 async function bootstrap() {
   // Validate configuration on startup (fails fast if misconfigured)
@@ -23,6 +28,13 @@ async function bootstrap() {
   // Request-ID propagation: assign/propagate a request id for every request
   // so it can be included in logs and error responses.
   app.use(requestId);
+
+  // Unified rate limiter (Redis-backed) applied to all API traffic.
+  app.use(rateLimiter.middleware());
+
+  // Single cache abstraction with centralized TTL/invalidation policy.
+  app.use(cacheService.middleware());
+
   app.use(docsRouter);
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
@@ -64,6 +76,9 @@ async function bootstrap() {
     const redis = app.get('RedisService', { strict: false });
     if (redis) {
       coordinator.registerRedis(redis);
+      // Wire the shared Redis client into the unified rate limiter and cache.
+      rateLimiter.setStore(redis);
+      cacheService.setStore(redis);
     }
   } catch {
     // Redis is optional; ignore when not registered.

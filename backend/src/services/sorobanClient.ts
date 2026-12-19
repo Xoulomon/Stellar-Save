@@ -7,6 +7,7 @@
 
 import { withRetry } from '@stellar-save/shared-utils';
 
+import { config } from '../config';
 import { rpcRetryPolicy } from '../lib/retry_policies';
 import { getSorobanPool } from '../lib/soroban';
 import { logger } from '../logger';
@@ -21,10 +22,10 @@ export interface SorobanClientConfig {
 export class SorobanClient {
   private config: Required<SorobanClientConfig>;
 
-  constructor(config: SorobanClientConfig = {}) {
+  constructor(clientConfig: SorobanClientConfig = {}) {
     this.config = {
-      timeoutMs: config.timeoutMs ?? 10000,
-      retryAttempts: config.retryAttempts ?? 3,
+      timeoutMs: clientConfig.timeoutMs ?? config.soroban.timeoutMs,
+      retryAttempts: clientConfig.retryAttempts ?? config.soroban.retryAttempts,
     };
   }
 
@@ -165,9 +166,9 @@ export class SorobanClient {
 
 let _client: SorobanClient | null = null;
 
-export function getSorobanClient(config?: SorobanClientConfig): SorobanClient {
+export function getSorobanClient(clientConfig?: SorobanClientConfig): SorobanClient {
   if (!_client) {
-    _client = new SorobanClient(config);
+    _client = new SorobanClient(clientConfig);
   }
   return _client;
 }

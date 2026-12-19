@@ -2,11 +2,23 @@ import Redis from 'ioredis';
 
 import { config } from './config';
 
-const redis = new Redis({
-  host: config.redis.host,
-  port: config.redis.port,
-  password: config.redis.password,
-});
+/**
+ * Shared Redis client used by both the unified rate limiter and the
+ * unified CacheService. Connection details come from the validated
+ * config module so every consumer talks to the same store.
+ */
+export const createRedisClient = (): Redis => {
+  return new Redis({
+    host: config.redis.host,
+    port: config.redis.port,
+    password: config.redis.password,
+    maxRetriesPerRequest: 3,
+    enableReadyCheck: true,
+    lazyConnect: false,
+  });
+};
+
+const redis = createRedisClient();
 
 let hits = 0;
 let misses = 0;

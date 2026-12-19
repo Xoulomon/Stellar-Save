@@ -16,6 +16,7 @@ import { Router } from 'express';
 import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { parsePagination, paginate } from '../lib/pagination';
+import { runInTransaction } from '../lib/transaction';
 
 import type { NextFunction } from 'express';
 
@@ -197,26 +198,31 @@ export function createGovernanceRouter(): Router {
     }
     if (Date.now() > proposal.votingEndsAt) {
       // Auto-expire
-      proposal.status = 'expired';
-      proposals.set(proposal.id, proposal);
+      runInTransaction(async () => {
+        proposal.status = 'expired';
+        proposals.set(proposal.id, proposal);
+      }).catch(() => undefined);
       return next(new AppError('VOTING_PERIOD_ENDED', 'Voting period has ended.', 400));
     }
     if (proposal.votes.some((v) => v.voter === voter)) {
       return next(new AppError('ALREADY_VOTED', 'You have already voted on this proposal.', 409));
     }
 
-    proposal.votes.push({ voter, support, votedAt: new Date().toISOString() });
-    if (support) proposal.votesFor += 1;
-    else proposal.votesAgainst += 1;
+    runInTransaction(async () => {
+      proposal.votes.push({ voter, support, votedAt: new Date().toISOString() });
+      if (support) proposal.votesFor += 1;
+      else proposal.votesAgainst += 1;
 
-    // Simple majority: if for > against and at least 3 votes → passed
-    if (proposal.votesFor > proposal.votesAgainst && proposal.votes.length >= 3) {
-      proposal.status = 'passed';
-      proposal.timelockEndsAt = Date.now() + 48 * 60 * 60 * 1000; // 48-hour timelock
-    }
+      // Simple majority: if for > against and at least 3 votes → passed
+      if (proposal.votesFor > proposal.votesAgainst && proposal.votes.length >= 3) {
+        proposal.status = 'passed';
+        proposal.timelockEndsAt = Date.now() + 48 * 60 * 60 * 1000; // 48-hour timelock
+      }
 
-    proposals.set(proposal.id, proposal);
-    res.json(proposal);
+      proposals.set(proposal.id, proposal);
+    })
+      .then(() => res.json(proposal))
+      .catch(next);
   });
 
   return router;

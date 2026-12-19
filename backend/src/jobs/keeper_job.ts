@@ -5,6 +5,7 @@
 
 import { CronJob } from 'cron';
 
+import { config } from '../config';
 import { jobRetryPolicy, withRetry } from '../lib/retry_policies';
 import { StellarClient } from '../lib/stellar_client';
 import { logger } from '../logger';
@@ -31,6 +32,11 @@ export class KeeperJob {
       this.stellarClient = rpcUrlOrClient;
     }
     this.db = dbClient;
+  }
+
+  /** Resolves the RPC URL from validated config when no client/URL was injected. */
+  private resolveRpcUrl(): string {
+    return config.stellar.rpcUrl;
   }
 
   start(schedule: string): void {
@@ -116,10 +122,11 @@ export class KeeperJob {
 export function startKeeperJob(
   schedule: string,
   contractId: string,
-  rpcUrlOrClient: string | IStellarClient,
+  rpcUrlOrClient?: string | IStellarClient,
   dbClient?: unknown
 ): KeeperJob {
-  const job = new KeeperJob(contractId, rpcUrlOrClient, dbClient);
+  const clientOrUrl = rpcUrlOrClient ?? config.stellar.rpcUrl;
+  const job = new KeeperJob(contractId, clientOrUrl, dbClient);
   job.start(schedule);
   return job;
 }

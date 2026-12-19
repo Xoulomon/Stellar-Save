@@ -19,6 +19,7 @@ export * from './lib/logger';
 export { logger as default } from './lib/logger';
 
 import { logger as baseLogger } from './lib/logger';
+import { config } from './config';
 
 /**
  * Create a child logger bound to a module/component scope.

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 
 import { config } from './config';
+import { runInTransaction } from './db';
 
 import type { BackupService, S3Client } from './backup_service';
 import type { BackupJob } from './models';
@@ -62,12 +63,16 @@ export class RecoveryService {
 
     const payload = JSON.parse(body.toString('utf-8'));
 
-    // For incremental backups, apply on top of the base full backup
-    if (job.type === 'incremental' && job.baseBackupId) {
-      await this.target.applyIncremental(job.baseBackupId, payload);
-    } else {
-      await this.target.applyFull(payload);
-    }
+    // For incremental backups, apply on top of the base full backup.
+    // The restore is a multi-step write, so it runs inside a transaction
+    // to guarantee rollback if any step fails.
+    await runInTransaction(async () => {
+      if (job.type === 'incremental' && job.baseBackupId) {
+        await this.target.applyIncremental(job.baseBackupId, payload);
+      } else {
+        await this.target.applyFull(payload);
+      }
+    });
 
     const recordCount = this.countRecords(payload);
     return {

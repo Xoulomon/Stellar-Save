@@ -9,6 +9,7 @@
  */
 
 import { logger } from '../logger';
+import { config } from '../config';
 
 import type { BackupService } from '../backup_service';
 import type { BackupScheduler } from '../backup_scheduler';
@@ -125,6 +126,40 @@ export class BackupOrchestrator {
     this.monitor = monitor;
     this.drill = drill;
     this.config = { ...BackupOrchestrator.DEFAULTS, ...config };
+  }
+
+  /**
+   * Build the effective orchestrator configuration from the validated
+   * application config module (single source of truth for env-derived values).
+   *
+   * Any explicitly provided overrides take precedence over env-derived values.
+   */
+  static resolveConfig(overrides: BackupOrchestratorConfig = {}): Required<BackupOrchestratorConfig> {
+    const backupConfig = config.backup ?? {};
+
+    const envDerived: BackupOrchestratorConfig = {
+      fullBackupIntervalMs: backupConfig.fullBackupIntervalMs,
+      incrementalIntervalMs: backupConfig.incrementalIntervalMs,
+      monitorCheckIntervalMs: backupConfig.monitorCheckIntervalMs,
+      maxBackupAgeMs: backupConfig.maxBackupAgeMs,
+      monitorAlertWebhookUrl: backupConfig.monitorAlertWebhookUrl,
+      drillCheckIntervalMs: backupConfig.drillCheckIntervalMs,
+      maxRestoreDurationMs: backupConfig.maxRestoreDurationMs,
+      drillAlertWebhookUrl: backupConfig.drillAlertWebhookUrl,
+      pruneIntervalMs: backupConfig.pruneIntervalMs,
+      enableDetailedLogging: backupConfig.enableDetailedLogging,
+    };
+
+    // Drop undefined entries so defaults apply cleanly
+    const definedEnvDerived = Object.fromEntries(
+      Object.entries(envDerived).filter(([, value]) => value !== undefined)
+    ) as BackupOrchestratorConfig;
+
+    return {
+      ...BackupOrchestrator.DEFAULTS,
+      ...definedEnvDerived,
+      ...overrides,
+    };
   }
 
   /**

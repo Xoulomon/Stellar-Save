@@ -1,5 +1,6 @@
 import { withRetry } from '@stellar-save/shared-utils';
 
+import { config } from './config';
 import { emailRetryPolicy } from './lib/retry_policies';
 import { logger } from './logger';
 import {

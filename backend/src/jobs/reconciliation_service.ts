@@ -2,6 +2,8 @@ import { Redis } from 'ioredis';
 import { logger } from '../utils/logger';
 import { metrics } from '../metrics';
 import { jobRetryPolicy, RetryPolicy } from '../lib/retry_policies';
+import { config } from '../config';
+import { runInTransaction } from '../lib/transaction';
 
 /**
  * Common background-job abstraction.
@@ -88,7 +90,7 @@ export class JobRunner {
    */
   async execute(job: Job): Promise<void> {
     const lockKey = `job:lock:${job.name}`;
-    const lockValue = `${process.pid}:${Date.now()}:${Math.random()}`;
+    const lockValue = `${config.instanceId}:${Date.now()}:${Math.random()}`;
     const acquired = await this.redis.set(lockKey, lockValue, 'PX', this.lockTtlMs, 'NX');
 
     if (acquired !== 'OK') {
@@ -123,7 +125,9 @@ export class JobRunner {
 
   private async runWithRetry(job: Job): Promise<void> {
     try {
-      await this.retryPolicy.execute(() => job.run());
+      // Each job run is a multi-step write flow; wrap it in a transaction so
+      // a failure at any step rolls back all prior writes.
+      await this.retryPolicy.execute(() => runInTransaction(() => job.run()));
       metrics.recordJobSuccess(job.name);
       logger.info(`Job ${job.name} succeeded`);
     } catch (error) {
@@ -155,11 +159,11 @@ export class JobRunner {
  */
 export function createReconciliationJob(
   reconcile: () => Promise<void>,
-  scheduleMs: number,
+  scheduleMs: number = config.reconciliationScheduleMs,
 ): Job {
   return {
     name: 'reconciliation',
     schedule: scheduleMs,
-    run: reconcile,
+    run: () => runInTransaction(reconcile),
   };
 }

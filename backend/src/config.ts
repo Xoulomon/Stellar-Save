@@ -309,6 +309,20 @@ try {
   process.exit(1);
 }
 
+/**
+ * Deep-freeze an object so the exported configuration cannot be mutated by
+ * consumers. Arrays are frozen as well.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
 // ---------------------------------------------------------------------------
 // Database URL construction
 // ---------------------------------------------------------------------------
@@ -553,7 +567,33 @@ export function buildConfig(envData: z.infer<typeof envSchema>) {
 
 export type Config = ReturnType<typeof buildConfig>;
 
-export const config: Config = buildConfig(env);
+/**
+ * Mutable secret store backing `config`. The public `config` object is frozen
+ * so consumers cannot accidentally mutate configuration; secrets that are
+ * refreshed at runtime (e.g. from AWS Secrets Manager) are written here and
+ * exposed through `getConfigSecret` / `updateConfigSecret`.
+ */
+const secretStore: { JWT_SECRET: string; ADMIN_SECRET: string } = {
+  JWT_SECRET: env.JWT_SECRET,
+  ADMIN_SECRET: env.ADMIN_SECRET,
+};
+
+const builtConfig = buildConfig(env);
+
+// Expose live secret getters on the config object so runtime secret rotation
+// is reflected without allowing arbitrary mutation of the frozen config.
+Object.defineProperty(builtConfig.auth, 'jwtSecret', {
+  enumerable: true,
+  configurable: false,
+  get: () => secretStore.JWT_SECRET,
+});
+Object.defineProperty(builtConfig.admin, 'secret', {
+  enumerable: true,
+  configurable: false,
+  get: () => secretStore.ADMIN_SECRET,
+});
+
+export const config: Config = deepFreeze(builtConfig);
 
 /**
  * Updates a sensitive secret in memory (e.g. when pulled from AWS Secrets Manager)
@@ -565,8 +605,8 @@ export const config: Config = buildConfig(env);
  */
 export function updateConfigSecret(key: 'JWT_SECRET' | 'ADMIN_SECRET', value: string): void {
   if (key === 'JWT_SECRET') {
-    (config.auth as { jwtSecret: string }).jwtSecret = value;
+    secretStore.JWT_SECRET = value;
   } else if (key === 'ADMIN_SECRET') {
-    (config.admin as { secret: string }).secret = value;
+    secretStore.ADMIN_SECRET = value;
   }
 }

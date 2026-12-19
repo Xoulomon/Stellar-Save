@@ -1,3 +1,4 @@
+import { config } from './config';
 import { logger } from './logger';
 
 /**
@@ -130,4 +131,30 @@ export function createPushProvider(
 
   log.warn('No push provider credentials configured; using no-op push provider');
   return new NoopPushProvider(log);
+}
+
+/**
+ * Build the push provider configuration from the validated central config.
+ * All environment access goes through `config` so missing vars fail fast at startup.
+ */
+export function getPushProviderConfig(): PushProviderConfig {
+  return {
+    firebase: {
+      projectId: config.FIREBASE_PROJECT_ID,
+      serviceAccount: config.FIREBASE_SERVICE_ACCOUNT,
+    },
+    oneSignal: {
+      appId: config.ONESIGNAL_APP_ID,
+      apiKey: config.ONESIGNAL_API_KEY,
+    },
+  };
+}
+
+/**
+ * Create the active push provider using the validated central configuration.
+ */
+export function createPushProviderFromConfig(
+  log: PushProviderLogger = logger
+): PushProvider {
+  return createPushProvider(getPushProviderConfig(), log);
 }

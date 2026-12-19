@@ -9,6 +9,10 @@ import { logger } from './logger';
 
 import type { Request, Response, NextFunction } from 'express';
 
+// Note: This module intentionally performs no direct `process.env` reads.
+// All environment-dependent configuration is centralized and validated in
+// `./config` (Issue #2227). Import validated values from there if needed.
+
 // HTML entity encoding map
 const HTML_ENTITIES: Record<string, string> = {
   '&': '&amp;',

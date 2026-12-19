@@ -5,18 +5,20 @@
  * (see docs/adr/ADR-005-webhook-retry-contract.md).
  */
 
+import { config } from '../config';
+
 // ── Contract Constants (shared with client/src/webhook_retry.rs) ─────────────
 
 /** Maximum delivery attempts before a job is moved to the DLQ. */
-export const MAX_ATTEMPTS = 5;
+export const MAX_ATTEMPTS = config.webhook.maxAttempts;
 
 /** Base delay for the first retry (1 second / 1000 ms). */
-export const BASE_DELAY_SECS = 1;
-export const BASE_DELAY_MS = 1000;
+export const BASE_DELAY_SECS = config.webhook.baseDelaySecs;
+export const BASE_DELAY_MS = BASE_DELAY_SECS * 1000;
 
 /** Cap the computed delay at 5 minutes (300 seconds / 300,000 ms). */
-export const MAX_DELAY_SECS = 300;
-export const MAX_DELAY_MS = 300_000;
+export const MAX_DELAY_SECS = config.webhook.maxDelaySecs;
+export const MAX_DELAY_MS = MAX_DELAY_SECS * 1000;
 
 // ── Data Structures ──────────────────────────────────────────────────────────
 

@@ -4,6 +4,7 @@ import { config } from './config';
 import { logger } from './logger';
 import { prisma } from './prisma_client';
 import { createPushProvider } from './push_provider';
+import { runInTransaction } from './transaction';
 
 import type { PushProvider } from './push_provider';
 
@@ -282,32 +283,34 @@ export class NotificationService {
       let processedCount = 0;
       for (const notification of pendingNotifications) {
         try {
-          await this.db.notificationQueue.update({
-            where: { id: notification.id },
-            data: { status: 'processing' },
-          });
+          await runInTransaction(this.db, async (tx) => {
+            await tx.notificationQueue.update({
+              where: { id: notification.id },
+              data: { status: 'processing' },
+            });
 
-          const templateData = notification.templateData as Record<string, unknown>;
-          if (notification.notificationType === 'email') {
-            await this.sendEmail(
-              notification.recipient,
-              notification.templateKey,
-              templateData,
-              String(templateData.subject ?? '')
-            );
-          } else if (notification.notificationType === 'push') {
-            await this.sendPushNotification(
-              notification.recipient,
-              notification.templateKey,
-              templateData,
-              String(templateData.title ?? 'Stellar Save'),
-              String(templateData.body ?? '')
-            );
-          }
+            const templateData = notification.templateData as Record<string, unknown>;
+            if (notification.notificationType === 'email') {
+              await this.sendEmail(
+                notification.recipient,
+                notification.templateKey,
+                templateData,
+                String(templateData.subject ?? '')
+              );
+            } else if (notification.notificationType === 'push') {
+              await this.sendPushNotification(
+                notification.recipient,
+                notification.templateKey,
+                templateData,
+                String(templateData.title ?? 'Stellar Save'),
+                String(templateData.body ?? '')
+              );
+            }
 
-          await this.db.notificationQueue.update({
-            where: { id: notification.id },
-            data: { status: 'completed', processedAt: new Date() },
+            await tx.notificationQueue.update({
+              where: { id: notification.id },
+              data: { status: 'completed', processedAt: new Date() },
+            });
           });
           processedCount += 1;
         } catch (error) {
@@ -339,11 +342,13 @@ export class NotificationService {
     failureReason?: string;
     sentAt?: Date;
   }): Promise<void> {
-    await this.db.notification.create({
-      data: {
-        ...data,
-        metadata: data.metadata ?? {},
-      },
+    await runInTransaction(this.db, async (tx) => {
+      await tx.notification.create({
+        data: {
+          ...data,
+          metadata: data.metadata ?? {},
+        },
+      });
     });
   }
 
@@ -380,8 +385,14 @@ export class NotificationService {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - daysToRetain);
 
-    const result = await this.db.notification.deleteMany({
-      where: { createdAt: { lt: cutoffDate } },
+    const result = await runInTransaction(this.db, async (tx) => {
+      const deleted = await tx.notification.deleteMany({
+        where: { createdAt: { lt: cutoffDate } },
+      });
+      await tx.notificationQueue.deleteMany({
+        where: { status: 'completed', processedAt: { lt: cutoffDate } },
+      });
+      return deleted;
     });
 
     this.log.info(`Cleaned up ${result.count} old notifications`);

@@ -2,6 +2,7 @@ import { Gauge } from 'prom-client';
 
 import { config } from './config';
 import { PrismaClient } from './generated/prisma/client';
+import { runInTransaction } from './lib/prisma';
 import { logger } from './logger';
 import { registry } from './metrics';
 
@@ -31,6 +32,14 @@ class PrismaReadReplicaClient {
       prismaConnectionsTotal.inc();
       logger.info('Read replica configured', { replicaUrl: config.database.replicaUrl });
     }
+  }
+
+  /**
+   * Execute a multi-step write flow atomically against the primary client.
+   * Any thrown error rolls back every write performed inside `fn`.
+   */
+  transaction<T>(fn: (tx: PrismaClient) => Promise<T>): Promise<T> {
+    return runInTransaction(this.primaryClient, fn);
   }
 
   getClient(isWrite = false): PrismaClient {
@@ -132,9 +141,27 @@ export class PrismaRepository<T> {
   delete(args: unknown): Promise<T> {
     return this.delegate(true).delete(args);
   }
+
+  /**
+   * Run a multi-write flow atomically on the primary client.
+   * Delegates to the shared transaction helper so rollback semantics are
+   * consistent across the codebase.
+   */
+  transaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
+    return prismaSingleton.transaction(fn);
+  }
 }
 
 /** Factory for building a repository bound to a named Prisma model delegate. */
 export function createRepository<T>(delegateName: string): PrismaRepository<T> {
   return new PrismaRepository<T>(delegateName);
+}
+
+/**
+ * Run a multi-write flow atomically against the primary client.
+ * Convenience wrapper around the shared transaction helper for callers that
+ * do not go through a repository.
+ */
+export function withTransaction<R>(fn: (tx: PrismaClient) => Promise<R>): Promise<R> {
+  return prismaSingleton.transaction(fn);
 }

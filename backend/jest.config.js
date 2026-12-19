@@ -7,6 +7,7 @@ module.exports = {
   testPathIgnorePatterns: ['/node_modules/', '/dist/'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   clearMocks: true,
+  setupFiles: ['<rootDir>/tests/setupEnv.ts'],
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.d.ts',
@@ -20,6 +21,12 @@ module.exports = {
       functions: 60,
       lines: 60,
       statements: 60,
+    },
+    './src/config.ts': {
+      branches: 85,
+      functions: 85,
+      lines: 85,
+      statements: 85,
     },
   },
 };

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from './logger';
+import { config } from '../config';
 
 /**
  * Canonical application error with an HTTP status and stable error code.
@@ -139,6 +140,7 @@ export function errorHandler(
       path: req.path,
       method: req.method,
       stack: appError.stack,
+      environment: config.nodeEnv,
     });
   }
 

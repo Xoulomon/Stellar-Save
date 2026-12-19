@@ -12,6 +12,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config';
 import { logger } from '../logger';
 import { jobRetryPolicy } from '../lib/retry_policies';
+import { runInTransaction } from '../lib/transactions';
 import { WarehouseHandler } from './handlers/warehouse.handler';
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -65,8 +66,12 @@ export function startWarehouseExportJob(opts: {
 
     running = true;
     try {
-      await jobRetryPolicy.execute(() => handler.execute());
-      lastExportedWindow = window;
+      await jobRetryPolicy.execute(() =>
+        runInTransaction(async () => {
+          await handler.execute();
+          lastExportedWindow = window;
+        }),
+      );
     } catch (err) {
       logger.error('[warehouse-job] Export failed after retries', err);
     } finally {

@@ -15,6 +15,8 @@ import {
 import { logger } from './logger';
 import { secretsManager } from './secrets_manager_service';
 import { transactionDecoderService } from './transaction_decoder_service';
+import { rateLimiter } from './rate_limiter';
+import { cacheMiddleware } from './cacheMiddleware';
 
 import type { AuthenticatedRequest } from './modules/auth/auth_middleware';
 import type { Request, Response } from 'express';
@@ -26,7 +28,11 @@ const router = express.Router();
 /**
  * Decode a Stellar transaction for user review
  */
-router.post('/decode-transaction', sanitizeInputMiddleware, (req: Request, res: Response) => {
+router.post(
+  '/decode-transaction',
+  rateLimiter,
+  sanitizeInputMiddleware,
+  (req: Request, res: Response) => {
   try {
     const { xdr, origin } = req.body;
 
@@ -64,12 +70,17 @@ router.post('/decode-transaction', sanitizeInputMiddleware, (req: Request, res: 
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
-});
+  }
+);
 
 /**
  * Validate transaction origin (for phishing detection)
  */
-router.post('/validate-origin', sanitizeInputMiddleware, (req: Request, res: Response) => {
+router.post(
+  '/validate-origin',
+  rateLimiter,
+  sanitizeInputMiddleware,
+  (req: Request, res: Response) => {
   try {
     const { origin } = req.body;
 
@@ -87,7 +98,8 @@ router.post('/validate-origin', sanitizeInputMiddleware, (req: Request, res: Res
       message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
-});
+  }
+);
 
 // ── #1103: Input Sanitization Examples ───────────────────────────────────────
 
@@ -209,7 +221,11 @@ router.post('/validate-input', (req: Request, res: Response) => {
 /**
  * Get secret metadata (for monitoring)
  */
-router.get('/admin/secrets/:secretName/metadata', async (req: Request, res: Response) => {
+router.get(
+  '/admin/secrets/:secretName/metadata',
+  rateLimiter,
+  cacheMiddleware,
+  async (req: Request, res: Response) => {
   try {
     // In production, add admin authentication
     const { secretName } = req.params;
@@ -223,12 +239,16 @@ router.get('/admin/secrets/:secretName/metadata', async (req: Request, res: Resp
       error: 'Failed to retrieve secret metadata',
     });
   }
-});
+  }
+);
 
 /**
  * Trigger secret rotation (admin operation)
  */
-router.post('/admin/secrets/:secretName/rotate', async (req: Request, res: Response) => {
+router.post(
+  '/admin/secrets/:secretName/rotate',
+  rateLimiter,
+  async (req: Request, res: Response) => {
   try {
     // In production, add admin authentication
     const { secretName } = req.params;
@@ -247,12 +267,16 @@ router.post('/admin/secrets/:secretName/rotate', async (req: Request, res: Respo
       error: 'Failed to initiate rotation',
     });
   }
-});
+  }
+);
 
 /**
  * Check rotation status for all secrets
  */
-router.get('/admin/secrets/rotation-status', async (req: Request, res: Response) => {
+router.get(
+  '/admin/secrets/rotation-status',
+  rateLimiter,
+  async (req: Request, res: Response) => {
   try {
     // In production, add admin authentication
     const secretNames = [
@@ -270,12 +294,16 @@ router.get('/admin/secrets/rotation-status', async (req: Request, res: Response)
       error: 'Failed to check rotation status',
     });
   }
-});
+  }
+);
 
 /**
  * Clear secret cache
  */
-router.post('/admin/secrets/clear-cache', async (req: Request, res: Response) => {
+router.post(
+  '/admin/secrets/clear-cache',
+  rateLimiter,
+  async (req: Request, res: Response) => {
   try {
     // In production, add admin authentication
     const { secretName } = req.body;
@@ -298,7 +326,8 @@ router.post('/admin/secrets/clear-cache', async (req: Request, res: Response) =>
       error: 'Failed to clear cache',
     });
   }
-});
+  }
+);
 
 // ── Health & Status ───────────────────────────────────────────────────────────
 

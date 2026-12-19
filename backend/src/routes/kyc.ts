@@ -3,8 +3,10 @@ import { Router } from 'express';
 import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
+import { runInTransaction } from '../lib/transaction';
 import { logger } from '../logger';
 import { jwtAuthMiddleware } from '../modules/auth/auth_middleware';
+import { rateLimiter } from '../rate_limiter';
 import {
   submitKyc,
   getKycStatus,
@@ -24,6 +26,7 @@ export function createKycRouter(): Router {
   router.post(
     '/submit',
     jwtAuthMiddleware,
+    rateLimiter({ windowMs: 60_000, max: 10, keyPrefix: 'kyc:submit' }),
     async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
       const { fields } = req.body as { fields?: Record<string, string> };
       if (!fields || typeof fields !== 'object') {
@@ -97,11 +100,13 @@ export function createKycRouter(): Router {
     }
 
     try {
-      const current = await getKycStatus(userId);
-      if (current.status !== status) {
-        await emitKycStatusChange(userId, current.status, status);
-        await pollAndUpdateStatus(userId);
-      }
+      await runInTransaction(async () => {
+        const current = await getKycStatus(userId);
+        if (current.status !== status) {
+          await emitKycStatusChange(userId, current.status, status);
+          await pollAndUpdateStatus(userId);
+        }
+      });
       return res.json({ ok: true });
     } catch (err: unknown) {
       logger.error('[kyc] webhook processing failed', {

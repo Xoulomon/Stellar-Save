@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { WebSocketGateway } from './ws_gateway';
 import { FraudDetectionWorker } from './fraud_detection_worker';
 import { logger } from './logger';
+import { config } from './config';
 
 /**
  * A long-lived resource that participates in graceful shutdown.
@@ -19,14 +20,20 @@ interface RegisteredResource {
   resource: Lifecycle;
 }
 
-const DEFAULT_STOP_TIMEOUT_MS = 10_000;
-
 /**
  * Upper bound for the entire shutdown sequence. Individual resources are
  * bounded by the per-resource timeout, but a global deadline guarantees the
  * process exits even if many resources each consume their full budget.
  */
 const DEFAULT_GLOBAL_TIMEOUT_MS = 30_000;
+
+function defaultStopTimeoutMs(): number {
+  return config.shutdownTimeoutMs;
+}
+
+function defaultGlobalTimeoutMs(): number {
+  return config.shutdownGlobalTimeoutMs ?? DEFAULT_GLOBAL_TIMEOUT_MS;
+}
 
 export class ShutdownCoordinator {
   private readonly resources: RegisteredResource[] = [];
@@ -55,8 +62,8 @@ export class ShutdownCoordinator {
    * same in-flight promise so shutdown runs exactly once.
    */
   shutdown(
-    timeoutMs: number = DEFAULT_STOP_TIMEOUT_MS,
-    globalTimeoutMs: number = DEFAULT_GLOBAL_TIMEOUT_MS,
+    timeoutMs: number = defaultStopTimeoutMs(),
+    globalTimeoutMs: number = defaultGlobalTimeoutMs(),
   ): Promise<void> {
     if (this.shutdownPromise) {
       return this.shutdownPromise;

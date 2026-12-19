@@ -1,3 +1,4 @@
+import { config } from './config';
 import { logger } from './logger';
 
 import type { BackupService } from './backup_service';
@@ -10,8 +11,8 @@ export interface SchedulerConfig {
 }
 
 const DEFAULT_CONFIG: SchedulerConfig = {
-  fullBackupIntervalMs: 24 * 60 * 60 * 1000,
-  incrementalIntervalMs: 6 * 60 * 60 * 1000,
+  fullBackupIntervalMs: config.backup.fullBackupIntervalMs,
+  incrementalIntervalMs: config.backup.incrementalIntervalMs,
 };
 
 /**

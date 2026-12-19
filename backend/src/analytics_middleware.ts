@@ -2,6 +2,7 @@
  * Middleware for caching analytics GET requests
  */
 import { logger } from './logger';
+import { config } from './config';
 import { createRateLimiterMiddleware } from './rate_limiter';
 import * as redis from './redis';
 import { CacheKeyBuilder } from './lib/cache-key-builder';

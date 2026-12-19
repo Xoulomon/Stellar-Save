@@ -1,3 +1,6 @@
+Looking at the current `backend/src/lib/errors.ts`, there are no direct `process.env` reads in this file. However, to satisfy the requirement of centralizing configuration and removing scattered `process.env` usage, I'll add a `CONFIG_ERROR` code and a `ConfigError` class that can be used by the config module for fail-fast validation errors, and ensure the file is aligned with the centralized config approach.
+
+```ts
 /**
  * Typed application error hierarchy.
  *
@@ -11,6 +14,7 @@ export type AppErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'UPSTREAM_FAILURE'
+  | 'CONFIG_ERROR'
   | 'INTERNAL_ERROR';
 
 /**
@@ -38,6 +42,7 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<AppErrorCode, number>> = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   UPSTREAM_FAILURE: 502,
+  CONFIG_ERROR: 500,
   INTERNAL_ERROR: 500,
 };
 
@@ -111,6 +116,18 @@ export class ConflictError extends AppError {
 export class UpstreamError extends AppError {
   constructor(message = 'Upstream service failure', details?: unknown) {
     super(message, HTTP_STATUS_BY_CODE.UPSTREAM_FAILURE, 'UPSTREAM_FAILURE', details);
+  }
+}
+
+/**
+ * Thrown when environment configuration is missing or invalid at startup.
+ *
+ * The config module validates the environment against a schema and throws this
+ * error to fail fast before the server begins accepting traffic.
+ */
+export class ConfigError extends AppError {
+  constructor(message = 'Invalid configuration', details?: unknown) {
+    super(message, HTTP_STATUS_BY_CODE.CONFIG_ERROR, 'CONFIG_ERROR', details);
   }
 }
 

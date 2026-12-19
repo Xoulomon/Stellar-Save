@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 
-import { prisma } from './lib/prisma';
+import { prisma, runInTransaction } from './lib/prisma';
 import { logger } from './logger';
 import { notificationPreferenceRepository } from './modules/notifications/notification-preference.repository';
 
@@ -13,23 +13,31 @@ export class UserPreferenceManager {
    * Get or create user preferences
    */
   static async getOrCreatePreferences(userId: string) {
-    let preferences = await notificationPreferenceRepository.findByUserId(userId);
+    const preferences = await runInTransaction(async (tx) => {
+      const existing = await notificationPreferenceRepository.findByUserId(userId, tx);
 
-    if (!preferences) {
+      if (existing) {
+        return existing;
+      }
+
       // Create default preferences for new user
-      preferences = await notificationPreferenceRepository.create({
-        userId,
-        emailNotifications: true,
-        pushNotifications: true,
-        contributionReminders: true,
-        groupUpdates: true,
-        payoutNotifications: true,
-        emailFrequency: 'immediate',
-        unsubscribeToken: crypto.randomUUID(),
-      });
+      const created = await notificationPreferenceRepository.create(
+        {
+          userId,
+          emailNotifications: true,
+          pushNotifications: true,
+          contributionReminders: true,
+          groupUpdates: true,
+          payoutNotifications: true,
+          emailFrequency: 'immediate',
+          unsubscribeToken: crypto.randomUUID(),
+        },
+        tx
+      );
 
       logger.info(`Created default preferences for user: ${userId}`);
-    }
+      return created;
+    });
 
     return preferences;
   }
@@ -66,16 +74,22 @@ export class UserPreferenceManager {
    * Unsubscribe user from all notifications
    */
   static async unsubscribeUser(token: string) {
-    const preferences = await this.getPreferencesByUnsubscribeToken(token);
+    return await runInTransaction(async (tx) => {
+      const preferences = await notificationPreferenceRepository.findByUnsubscribeToken(token, tx);
 
-    if (!preferences) {
-      throw new Error('Invalid unsubscribe token');
-    }
+      if (!preferences) {
+        throw new Error('Invalid unsubscribe token');
+      }
 
-    return await notificationPreferenceRepository.updateById(preferences.id, {
-      emailNotifications: false,
-      pushNotifications: false,
-      emailFrequency: 'never',
+      return await notificationPreferenceRepository.updateById(
+        preferences.id,
+        {
+          emailNotifications: false,
+          pushNotifications: false,
+          emailFrequency: 'never',
+        },
+        tx
+      );
     });
   }
 
@@ -151,10 +165,25 @@ export class UserPreferenceManager {
    */
   static async registerDeviceToken(userId: string, deviceToken: string, platform: string) {
     const now = new Date();
-    const record = await prisma.mobileDeviceToken.upsert({
-      where: { token: deviceToken },
-      create: { userId, token: deviceToken, platform, lastUsedAt: now },
-      update: { userId, platform, isValid: true, lastUsedAt: now },
+    const record = await runInTransaction(async (tx) => {
+      const upserted = await tx.mobileDeviceToken.upsert({
+        where: { token: deviceToken },
+        create: { userId, token: deviceToken, platform, lastUsedAt: now },
+        update: { userId, platform, isValid: true, lastUsedAt: now },
+      });
+
+      // Invalidate any other stale tokens for this user on the same platform
+      await tx.mobileDeviceToken.updateMany({
+        where: {
+          userId,
+          platform,
+          isValid: true,
+          token: { not: deviceToken },
+        },
+        data: { isValid: false },
+      });
+
+      return upserted;
     });
 
     logger.info(`Device token registered for user: ${userId}`, { platform });
@@ -165,13 +194,17 @@ export class UserPreferenceManager {
    * Unregister device token
    */
   static async unregisterDeviceToken(userId: string, deviceToken: string) {
-    await prisma.mobileDeviceToken.updateMany({
-      where: { userId, token: deviceToken },
-      data: { isValid: false },
+    const unregisteredAt = new Date();
+
+    await runInTransaction(async (tx) => {
+      await tx.mobileDeviceToken.updateMany({
+        where: { userId, token: deviceToken },
+        data: { isValid: false, lastUsedAt: unregisteredAt },
+      });
     });
 
     logger.info(`Device token unregistered for user: ${userId}`);
-    return { userId, deviceToken, unregisteredAt: new Date() };
+    return { userId, deviceToken, unregisteredAt };
   }
 
   /**
@@ -223,7 +256,9 @@ export class UserPreferenceManager {
       emailFrequency?: string;
     }
   ) {
-    const count = await notificationPreferenceRepository.updateManyByUserIds(userIds, updates);
+    const count = await runInTransaction(async (tx) => {
+      return await notificationPreferenceRepository.updateManyByUserIds(userIds, updates, tx);
+    });
 
     logger.info(`Batch updated ${count} user preferences`);
     return { count };

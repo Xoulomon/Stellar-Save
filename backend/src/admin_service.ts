@@ -1,4 +1,6 @@
 import { mockMembers, mockGroups, mockTransactions, mockAuditLogs } from './mock_data';
+import { runInTransaction } from './db';
+import { config } from './config';
 
 import type { AuditLog, Member, Group, Transaction } from './models';
 
@@ -49,22 +51,26 @@ export class AdminService {
     return this.members.find((u) => u.id === id);
   }
 
-  updateUser(id: string, updates: Partial<Member>, adminId: string) {
+  async updateUser(id: string, updates: Partial<Member>, adminId: string) {
     const index = this.members.findIndex((u) => u.id === id);
     if (index === -1) return null;
 
-    this.members[index] = { ...this.members[index], ...updates };
-    this.logAction(adminId, 'UPDATE_USER', id, 'Member', updates);
-    return this.members[index];
+    return runInTransaction(async () => {
+      this.members[index] = { ...this.members[index], ...updates };
+      this.logAction(adminId, 'UPDATE_USER', id, 'Member', updates);
+      return this.members[index];
+    });
   }
 
-  deleteUser(id: string, adminId: string) {
+  async deleteUser(id: string, adminId: string) {
     const index = this.members.findIndex((u) => u.id === id);
     if (index === -1) return false;
 
-    this.members.splice(index, 1);
-    this.logAction(adminId, 'DELETE_USER', id, 'Member');
-    return true;
+    return runInTransaction(async () => {
+      this.members.splice(index, 1);
+      this.logAction(adminId, 'DELETE_USER', id, 'Member');
+      return true;
+    });
   }
 
   getAuditLogs() {
@@ -80,7 +86,7 @@ export class AdminService {
     metadata?: Record<string, unknown>
   ) {
     const log: AuditLog = {
-      id: `log_${Date.now()}`,
+      id: `log_${Date.now()}_${config.nodeEnv}`,
       userId: adminId,
       action,
       targetId,

@@ -19,6 +19,10 @@ import {
 import { config, updateConfigSecret } from './config';
 import { logger } from './logger';
 
+// NOTE: All environment access is centralized in ./config (validated at startup).
+// This service must never read process.env directly; it consumes the validated
+// `config` object (or injected deps) instead.
+
 export interface SecretMetadata {
   name: string;
   arn?: string;

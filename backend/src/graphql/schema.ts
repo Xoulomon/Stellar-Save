@@ -1,7 +1,11 @@
 import { makeExecutableSchema } from '@graphql-tools/schema';
 
+import { config } from '../config';
 import { validationRules } from './complexity';
 import { resolvers } from './resolvers';
+
+// Ensure validated configuration is loaded at module initialization
+void config;
 
 export { validationRules as complexityRules };
 

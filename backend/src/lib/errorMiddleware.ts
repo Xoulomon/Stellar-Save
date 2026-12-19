@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 
 import { statusCodeOf, toEnvelope } from './errors';
 import { attachCorrelationId, getCorrelationId } from './requestContext';
+import { config } from '../config';
 
 import type { Request, Response, NextFunction } from 'express';
 

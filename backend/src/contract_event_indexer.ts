@@ -1,5 +1,6 @@
 import { Horizon } from '@stellar/stellar-sdk';
 
+import { config } from './config';
 import { PrismaClient } from './generated/prisma/client';
 import { GroupStateCache, isStateMutatingEvent } from './lib/cache';
 import { fetchWithCorrelationId } from './lib/http';
@@ -8,6 +9,12 @@ import { eventsIndexedTotal, sorobanRpcCallsTotal } from './metrics';
 import { CONTRACT_EVENT_TOPICS } from '../../packages/events-schema/generated/events';
 
 import type { WebPushService } from './web_push_service';
+
+// Polling/backoff tuning is sourced from the validated config module so the
+// indexer never reads process.env directly (see #2227).
+const PAGE_LIMIT = config.indexer.pageLimit;
+const POLL_INTERVAL_MS = config.indexer.pollIntervalMs;
+const ERROR_BACKOFF_MS = config.indexer.errorBackoffMs;
 
 // Typed topic constants — must exist in the canonical schema
 const PAYOUT_EVENT_TYPES: string[] = ['payout_executed'];
@@ -149,9 +156,9 @@ export class ContractEventIndexer {
   private webPush?: WebPushService;
 
   constructor(
-    horizonUrl: string,
-    contractId: string,
-    databaseUrl: string,
+    horizonUrl: string = config.horizonUrl,
+    contractId: string = config.indexer.contractId,
+    databaseUrl: string = config.databaseUrl,
     webPush?: WebPushService
   ) {
     this.server = new Horizon.Server(horizonUrl);

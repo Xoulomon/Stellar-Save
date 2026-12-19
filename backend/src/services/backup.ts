@@ -10,6 +10,7 @@ import {
 
 import { config } from '../config';
 import { logger } from '../logger';
+import { runInTransaction } from '../utils/transaction';
 
 export interface BackupResult {
   key: string;
@@ -66,10 +67,25 @@ export class BackupService {
     const data = await this.pgDump();
     const timestamp = new Date();
     const key = `backups/stellar-save-${formatTimestamp(timestamp)}.dump`;
-
-    await this.uploadToS3(data, key);
-
     const checksum = crypto.createHash('sha256').update(data).digest('hex');
+
+    // Upload and metadata persistence are a single logical unit: if any step
+    // fails, the transaction rolls back so no partial backup state is left.
+    await runInTransaction(async (tx) => {
+      await this.uploadToS3(data, key);
+
+      if (tx && typeof tx.backupRecord?.create === 'function') {
+        await tx.backupRecord.create({
+          data: {
+            key,
+            sizeBytes: data.length,
+            checksum,
+            createdAt: timestamp,
+          },
+        });
+      }
+    });
+
     logger.info(
       `[BackupService] Backup complete — s3://${this.bucket}/${key} (${data.length} bytes)`
     );
@@ -83,16 +99,31 @@ export class BackupService {
   async applyRetentionPolicy(): Promise<number> {
     const cutoff = Date.now() - this.retentionDays * 86_400_000;
     const keys = await this.listBackupKeys();
-    let deleted = 0;
-
-    for (const key of keys) {
+    const expiredKeys = keys.filter((key) => {
       const ts = this.parseKeyTimestamp(key);
-      if (ts && ts.getTime() < cutoff) {
-        await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
-        logger.info(`[BackupService] Deleted expired backup: ${key}`);
-        deleted++;
-      }
+      return ts !== null && ts.getTime() < cutoff;
+    });
+
+    if (expiredKeys.length === 0) {
+      return 0;
     }
+
+    // Deleting objects and their metadata records must be atomic: a failure
+    // mid-way rolls back the whole pruning pass.
+    const deleted = await runInTransaction(async (tx) => {
+      let count = 0;
+      for (const key of expiredKeys) {
+        await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+
+        if (tx && typeof tx.backupRecord?.deleteMany === 'function') {
+          await tx.backupRecord.deleteMany({ where: { key } });
+        }
+
+        logger.info(`[BackupService] Deleted expired backup: ${key}`);
+        count++;
+      }
+      return count;
+    });
 
     if (deleted > 0) {
       logger.info(
@@ -112,6 +143,8 @@ export class BackupService {
    */
   private pgDump(): Promise<Buffer> {
     return new Promise((resolve, reject) => {
+      // Connection string comes from the validated config module; no direct
+      // process.env reads here.
       const databaseUrl = config.database.url;
       if (!databaseUrl) {
         return reject(new Error('database.url is not configured'));

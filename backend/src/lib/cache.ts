@@ -1,24 +1,22 @@
-import { cacheHitsTotal, cacheMissesTotal, cacheInvalidationsTotal } from '../metrics';
-import { get, set, del, delPattern } from '../redis';
-import { CacheKeyBuilder, CACHE_TTL_SECONDS } from './cache-config';
+import { CacheService, CacheNamespace } from '../cacheMiddleware';
+import { CacheKeyBuilder } from './cache-config';
 
-// Single-flight map: prevents cache stampede by coalescing concurrent fetches
-// for the same key into a single in-flight promise.
-const inFlight = new Map<string, Promise<unknown>>();
-
+/**
+ * Group-state cache facade.
+ *
+ * All caching behavior (TTL policy, single-flight stampede protection,
+ * hit/miss metrics and invalidation accounting) lives in the unified
+ * `CacheService` in `cacheMiddleware.ts`. This class only maps the
+ * group-state domain onto that abstraction so there is a single cache
+ * implementation in the backend.
+ */
 export class GroupStateCache {
   /**
    * Return cached group state, or null on a cache miss.
    * Increments the appropriate Prometheus counter.
    */
   static async get<T = unknown>(contractId: string, groupId: string): Promise<T | null> {
-    const value = await get(CacheKeyBuilder.groupState(contractId, groupId));
-    if (value !== null) {
-      cacheHitsTotal.inc({ cache: 'group_state' });
-      return value as T;
-    }
-    cacheMissesTotal.inc({ cache: 'group_state' });
-    return null;
+    return CacheService.get<T>(CacheNamespace.GROUP_STATE, CacheKeyBuilder.groupState(contractId, groupId));
   }
 
   /**
@@ -30,36 +28,20 @@ export class GroupStateCache {
     groupId: string,
     loader: () => Promise<T>
   ): Promise<T> {
-    const key = CacheKeyBuilder.groupState(contractId, groupId);
-
-    const cached = await get(key);
-    if (cached !== null) {
-      cacheHitsTotal.inc({ cache: 'group_state' });
-      return cached as T;
-    }
-    cacheMissesTotal.inc({ cache: 'group_state' });
-
-    const existing = inFlight.get(key);
-    if (existing) return existing as Promise<T>;
-
-    const promise = loader()
-      .then(async (result) => {
-        await set(key, result, CACHE_TTL_SECONDS.GROUP_STATE);
-        inFlight.delete(key);
-        return result;
-      })
-      .catch((err) => {
-        inFlight.delete(key);
-        throw err;
-      });
-
-    inFlight.set(key, promise);
-    return promise as Promise<T>;
+    return CacheService.getOrLoad<T>(
+      CacheNamespace.GROUP_STATE,
+      CacheKeyBuilder.groupState(contractId, groupId),
+      loader
+    );
   }
 
   /** Store group state with the configured group-state TTL. */
   static async set(contractId: string, groupId: string, state: unknown): Promise<void> {
-    await set(CacheKeyBuilder.groupState(contractId, groupId), state, CACHE_TTL_SECONDS.GROUP_STATE);
+    await CacheService.set(
+      CacheNamespace.GROUP_STATE,
+      CacheKeyBuilder.groupState(contractId, groupId),
+      state
+    );
   }
 
   /** Invalidate a single group's cached state (called on relevant contract events). */
@@ -68,8 +50,11 @@ export class GroupStateCache {
     groupId: string,
     eventType = 'unknown'
   ): Promise<void> {
-    await del(CacheKeyBuilder.groupState(contractId, groupId));
-    cacheInvalidationsTotal.inc({ event_type: eventType });
+    await CacheService.invalidate(
+      CacheNamespace.GROUP_STATE,
+      CacheKeyBuilder.groupState(contractId, groupId),
+      eventType
+    );
   }
 
   /**
@@ -77,8 +62,11 @@ export class GroupStateCache {
    * Used when a contract event doesn't carry a specific groupId.
    */
   static async invalidateContract(contractId: string, eventType = 'unknown'): Promise<void> {
-    await delPattern(CacheKeyBuilder.groupStatePattern(contractId));
-    cacheInvalidationsTotal.inc({ event_type: eventType });
+    await CacheService.invalidatePattern(
+      CacheNamespace.GROUP_STATE,
+      CacheKeyBuilder.groupStatePattern(contractId),
+      eventType
+    );
   }
 }
 

@@ -1,6 +1,12 @@
 import { getCorrelationId } from './requestContext';
+import { config } from '../config';
 
 type HeadersInitLike = HeadersInit | Record<string, string>;
+
+// Re-export the validated configuration so callers in this module (and any
+// consumers that previously read process.env directly) go through a single
+// validated source of truth.
+export { config };
 
 function toHeaders(init?: HeadersInitLike): Headers {
   return new Headers(init ?? {});

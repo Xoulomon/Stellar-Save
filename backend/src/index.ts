@@ -1,8 +1,11 @@
+// Imported first so env validation runs before any other module initializes.
 import { config } from './config';
 import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware, notFoundMiddleware } from './middleware/error';
 import { bootstrapKeys } from './key_rotation_service';
+import { rateLimiter } from './rate_limiter';
+import { cacheService } from './cacheMiddleware';
 
 const PORT = config.port;
 
@@ -37,6 +40,10 @@ export async function start(
   logger.info('backend service starting', { port: PORT });
 
   await bootstrapKeys();
+
+  // Initialize shared infrastructure before serving traffic.
+  await rateLimiter.init();
+  await cacheService.init();
 
   // ...existing service bootstrap logic...
 
@@ -78,4 +85,4 @@ bootstrap().catch((error: unknown) => {
   process.exit(1);
 });
 
-export { start, requestId, errorMiddleware, notFoundMiddleware };
+export { start, requestId, errorMiddleware, notFoundMiddleware, rateLimiter, cacheService };

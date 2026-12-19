@@ -6,8 +6,10 @@ import {
   createAnalyticsMiddlewareStack,
   createAnalyticsCacheMiddleware,
 } from '../analytics_middleware';
-import { apiKeyAuthMiddleware, recordApiUsage } from '../api_key_rate_limiter';
+import { apiKeyAuthMiddleware, recordApiUsage } from '../rate_limiter';
 import { apiKeyService } from '../api_key_service';
+import { cacheService } from '../cacheMiddleware';
+import { config } from '../config';
 import { toContractEventDTO } from '../dto';
 import { AppError } from '../lib/errors';
 import { parseOffsetParams, paginate, paginateArray } from '../lib/pagination';
@@ -75,7 +77,7 @@ export function createV1Router(services: V1Services): Router {
   // Setup analytics middleware
   const analyticsMiddleware = createAnalyticsMiddlewareStack();
   // 5-minute cache specifically for the landing page stats endpoint
-  const statsGroupsCache = createAnalyticsCacheMiddleware(300);
+  const statsGroupsCache = createAnalyticsCacheMiddleware(config.cache.statsTtlSeconds);
 
   // ── Landing Page Stats ────────────────────────────────────────────────────
   // GET /stats/groups — platform-wide group statistics for the landing page.
@@ -819,7 +821,7 @@ export function createV1Router(services: V1Services): Router {
       try {
         const stats = await apiKeyService.getUsageStats(
           req.params.keyId,
-          parseInt(req.query.hours as string) || 24
+          parseInt(req.query.hours as string) || config.apiKey.defaultUsageWindowHours
         );
         res.json(createEnvelope(stats));
       } catch (error) {
@@ -836,7 +838,10 @@ export function createV1Router(services: V1Services): Router {
     apiKeyAuthMiddleware,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const pageParams = parseOffsetParams(req.query, { limit: 20, maxLimit: 100 });
+        const pageParams = parseOffsetParams(req.query, {
+          limit: 20,
+          maxLimit: config.apiKey.publicMaxLimit,
+        });
         interface EventIndexerGroupsDb {
           prisma: {
             contractEvent: {
@@ -855,8 +860,8 @@ export function createV1Router(services: V1Services): Router {
         res.json(
           createEnvelopeWithPagination({
             count: groups.length,
-            limit,
-            offset,
+            limit: pageParams.limit,
+            offset: pageParams.offset,
             groups: groups.map((g) =>
               toContractEventDTO(g as Parameters<typeof toContractEventDTO>[0])
             ),
@@ -874,7 +879,14 @@ export function createV1Router(services: V1Services): Router {
     apiKeyAuthMiddleware,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
+        const cacheKey = 'public:stats';
+        const cached = await cacheService.get(cacheKey);
+        if (cached) {
+          await recordApiUsage(req, res);
+          return res.json(createEnvelope(cached));
+        }
         const stats = await analyticsService.getGroupsOverviewStats();
+        await cacheService.set(cacheKey, stats, config.cache.statsTtlSeconds);
         await recordApiUsage(req, res);
         res.json(createEnvelope(stats));
       } catch (error) {
