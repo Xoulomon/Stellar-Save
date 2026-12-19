@@ -262,6 +262,101 @@ export function paginateCursorArray<T>(items: T[], params: CursorParams): Cursor
 }
 
 // ---------------------------------------------------------------------------
+// Legacy / convenience helpers (used by governance, insurance, kyc, privacy,
+// notifications, and user routes). These wrap the core helpers above so
+// callers that use page-number semantics don't need to be rewritten.
+// ---------------------------------------------------------------------------
+
+export interface LegacyPaginationParams {
+  page: number;
+  pageSize: number;
+  /** Alias for offset; set for callers that use `skip` (e.g. Prisma). */
+  skip: number;
+  /** Alias for limit; set for callers that use `take` (e.g. Prisma). */
+  take: number;
+  offset: number;
+  limit: number;
+}
+
+/**
+ * Parse page-number pagination query parameters.
+ *
+ * Accepts `page` (1-indexed, default 1) and `pageSize` / `limit` (default 20,
+ * max 100). Returns both page-oriented fields (`page`, `pageSize`, `skip`,
+ * `take`) and offset-oriented fields (`offset`, `limit`) so callers can use
+ * whichever convention they prefer.
+ */
+export function parsePagination(
+  query: Record<string, unknown>
+): LegacyPaginationParams {
+  const rawPage = parseInt(String(query['page'] ?? ''), 10);
+  const rawSize =
+    parseInt(String(query['pageSize'] ?? query['limit'] ?? ''), 10);
+
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+  const pageSize = clampLimit(Number.isFinite(rawSize) ? rawSize : DEFAULT_PAGE_SIZE);
+  const offset = (page - 1) * pageSize;
+
+  return { page, pageSize, skip: offset, take: pageSize, offset, limit: pageSize };
+}
+
+/**
+ * Alias for `parsePagination` — provided for callers that use the name
+ * `parsePaginationQuery` (insurance route).
+ */
+export const parsePaginationQuery = parsePagination;
+
+export interface LegacyPaginatedResponse<T> {
+  data: T[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+    hasMore: boolean;
+  };
+}
+
+/**
+ * Build a standard paginated response envelope from an already-fetched page.
+ *
+ * Accepts the pagination params either as a `LegacyPaginationParams` object
+ * or as separate `page` / `pageSize` positional arguments (for callers that
+ * still pass them individually).
+ */
+export function buildPaginatedResponse<T>(
+  items: T[],
+  total: number,
+  pageOrParams: number | Pick<LegacyPaginationParams, 'page' | 'pageSize'>,
+  pageSizeArg?: number
+): LegacyPaginatedResponse<T> {
+  let page: number;
+  let pageSize: number;
+
+  if (typeof pageOrParams === 'object') {
+    page = pageOrParams.page;
+    pageSize = pageOrParams.pageSize;
+  } else {
+    page = pageOrParams;
+    pageSize = pageSizeArg ?? DEFAULT_PAGE_SIZE;
+  }
+
+  const safeTotal = Math.max(0, total);
+  const totalPages = pageSize > 0 ? Math.ceil(safeTotal / pageSize) : 0;
+
+  return {
+    data: items,
+    pagination: {
+      page,
+      pageSize,
+      total: safeTotal,
+      totalPages,
+      hasMore: page < totalPages,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
 

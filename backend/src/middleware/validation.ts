@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../logger';
+import { errorEnvelope } from '../lib/response-envelope';
 
 import type { Request, Response, NextFunction } from 'express';
 import type { ZodSchema } from 'zod';
@@ -35,16 +36,15 @@ export class ValidationMiddleware {
             endpoint: req.path,
           });
 
-          return res.status(400).json({
-            error: 'Validation Error',
-            details: errors,
-          });
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid input', { errors })
+          );
         }
 
         logger.error('[validation] Unexpected validation error', { error: err });
-        return res.status(500).json({
-          error: 'Internal Server Error',
-        });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -67,16 +67,15 @@ export class ValidationMiddleware {
             endpoint: req.path,
           });
 
-          return res.status(400).json({
-            error: 'Validation Error',
-            details: errors,
-          });
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid request body', { errors })
+          );
         }
 
         logger.error('[validation] Unexpected validation error', { error: err });
-        return res.status(500).json({
-          error: 'Internal Server Error',
-        });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -99,16 +98,15 @@ export class ValidationMiddleware {
             endpoint: req.path,
           });
 
-          return res.status(400).json({
-            error: 'Validation Error',
-            details: errors,
-          });
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid query parameters', { errors })
+          );
         }
 
         logger.error('[validation] Unexpected validation error', { error: err });
-        return res.status(500).json({
-          error: 'Internal Server Error',
-        });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
@@ -131,16 +129,15 @@ export class ValidationMiddleware {
             endpoint: req.path,
           });
 
-          return res.status(400).json({
-            error: 'Validation Error',
-            details: errors,
-          });
+          return res.status(400).json(
+            errorEnvelope('VALIDATION_ERROR', 'Invalid path parameters', { errors })
+          );
         }
 
         logger.error('[validation] Unexpected validation error', { error: err });
-        return res.status(500).json({
-          error: 'Internal Server Error',
-        });
+        return res.status(500).json(
+          errorEnvelope('INTERNAL_ERROR', 'Internal Server Error')
+        );
       }
     };
   }
