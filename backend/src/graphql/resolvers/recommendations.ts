@@ -1,4 +1,4 @@
-import { mockGroups, mockInteractions } from '../../mock_data';
+import { mockGroups, mockInteractions } from '../../fixtures/mock_data';
 import { RecommendationEngine } from '../../recommendation';
 
 const engine = new RecommendationEngine(mockGroups, mockInteractions);
