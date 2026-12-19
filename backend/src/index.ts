@@ -3,6 +3,11 @@ import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
 import { errorMiddleware, notFoundMiddleware } from './middleware/error';
 import { bootstrapKeys } from './key_rotation_service';
+import {
+  ShutdownCoordinator,
+  registerSignalHandlers,
+  type ShutdownHook,
+} from './graceful_shutdown';
 
 const PORT = config.port;
 

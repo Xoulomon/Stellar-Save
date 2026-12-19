@@ -170,7 +170,47 @@ export interface AnalyticsReport {
   generatedAt: Date;
 }
 
-export class AnalyticsService {
+/**
+ * Single interface for all analytics operations: event ingestion, aggregation,
+ * cache invalidation and Soroban event sync. Callers (aggregator, middleware,
+ * resync jobs) should depend on this interface rather than on the concrete
+ * class or on duplicated helper modules.
+ */
+export interface IAnalyticsService {
+  getPlatformStats(date?: Date): Promise<PlatformStats | null>;
+  getUserStats(userId: string, date?: Date): Promise<UserStats | null>;
+  getGroupStats(groupId: string, date?: Date): Promise<GroupStats | null>;
+  getGroupCycleStats(groupId: string, options?: AnalyticsOptions): Promise<GroupCycleStats[]>;
+  getPlatformTrends(
+    startDate: Date,
+    endDate: Date,
+    options?: AnalyticsOptions
+  ): Promise<PlatformStats[]>;
+  getEventStats(options?: AnalyticsOptions): Promise<EventStats[]>;
+  recordEvent(
+    eventType: string,
+    eventName: string,
+    userId?: string,
+    groupId?: string,
+    eventData?: Record<string, unknown>,
+    sessionId?: string
+  ): Promise<void>;
+  syncSorobanEvents(options?: SorobanSyncOptions): Promise<SorobanSyncResult>;
+  resyncSorobanAnalytics(options?: SorobanSyncOptions): Promise<SorobanSyncResult>;
+  generateReport(
+    reportType: string,
+    reportName: string,
+    startDate: Date,
+    endDate: Date,
+    generatedBy?: string
+  ): Promise<AnalyticsReport>;
+  getReports(reportType?: string, options?: AnalyticsOptions): Promise<AnalyticsReport[]>;
+  getGroupsOverviewStats(): Promise<GroupsOverviewStats>;
+  clearCache(pattern: string): Promise<void>;
+  getCacheStats(): Promise<unknown>;
+}
+
+export class AnalyticsService implements IAnalyticsService {
   private prisma: PrismaClient;
   private cacheClient = redis;
 
@@ -562,6 +602,88 @@ export class AnalyticsService {
     return syncResult;
   }
 
+  /**
+   * Aggregate daily platform/user/group metrics from recorded analytics events.
+   * This is the canonical aggregation entry point; the standalone aggregator
+   * delegates here so aggregation logic lives in a single place.
+   */
+  async aggregateDailyMetrics(date: Date = new Date()): Promise<void> {
+    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const dayEnd = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+
+    const events = await this.prisma.analyticsEvent.findMany({
+      where: { createdAt: { gte: dayStart, lt: dayEnd } },
+    });
+
+    const uniqueUsers = new Set<string>();
+    const uniqueGroups = new Set<string>();
+    const uniqueWallets = new Set<string>();
+    let totalContributions = 0;
+    let totalContributionAmount = 0;
+    let totalPayouts = 0;
+    let totalPayoutAmount = 0;
+
+    for (const event of events) {
+      if (event.userId) uniqueUsers.add(event.userId);
+      if (event.groupId) uniqueGroups.add(event.groupId);
+      const data = asRecord(event.eventData);
+      const wallet = readStringField(data, 'wallet', 'walletAddress', 'memberAddress');
+      if (wallet) uniqueWallets.add(wallet);
+
+      const name = `${event.eventType}:${event.eventName}`.toLowerCase();
+      if (name.includes('contribution')) {
+        totalContributions++;
+        totalContributionAmount += readNumericField(data, 'amount', 'contribution_amount');
+      } else if (name.includes('payout')) {
+        totalPayouts++;
+        totalPayoutAmount += readNumericField(data, 'amount', 'payout_amount');
+      }
+    }
+
+    const totalGroups = uniqueGroups.size;
+    const totalUsers = uniqueUsers.size;
+    const averageGroupSize = totalGroups > 0 ? totalUsers / totalGroups : 0;
+    const successRate =
+      totalContributions + totalPayouts > 0
+        ? (totalPayouts / (totalContributions + totalPayouts)) * 100
+        : 0;
+
+    await this.prisma.platformMetrics.upsert({
+      where: { date: dayStart },
+      create: {
+        date: dayStart,
+        totalUsers,
+        activeUsers: totalUsers,
+        totalGroups,
+        activeGroups: totalGroups,
+        totalContributions,
+        totalContributionAmount,
+        totalPayouts,
+        totalPayoutAmount,
+        averageGroupSize,
+        successRate,
+        totalTransactions: events.length,
+        uniqueWallets: uniqueWallets.size,
+      },
+      update: {
+        totalUsers,
+        activeUsers: totalUsers,
+        totalGroups,
+        activeGroups: totalGroups,
+        totalContributions,
+        totalContributionAmount,
+        totalPayouts,
+        totalPayoutAmount,
+        averageGroupSize,
+        successRate,
+        totalTransactions: events.length,
+        uniqueWallets: uniqueWallets.size,
+      },
+    });
+
+    await this.clearCache('analytics_platform_stats:*');
+  }
+
   private normalizeSorobanEvent(event: {
     id: string;
     contractId: string;
@@ -822,9 +944,30 @@ export class AnalyticsService {
   }
 
   /**
+   * Invalidate all analytics caches. Used by middleware/aggregator when
+   * underlying metrics change so stale snapshots are never served.
+   */
+  async invalidateAnalyticsCaches(): Promise<void> {
+    await this.clearCache('analytics_platform_stats:*');
+    await this.clearCache('analytics_user_stats:*');
+    await this.clearCache('group_stats:*');
+    await this.clearCache('platform_trends:*');
+    await this.clearCache('event_stats:*');
+    await this.clearCache(GROUPS_OVERVIEW_CACHE_KEY);
+  }
+
+  /**
    * Get cache statistics
    */
   async getCacheStats() {
     return await redis.getCacheStats();
   }
+}
+
+/**
+ * Factory helper so callers (aggregator, middleware, resync jobs) can obtain
+ * the single analytics service without importing the concrete class directly.
+ */
+export function createAnalyticsService(prisma: PrismaClient): IAnalyticsService {
+  return new AnalyticsService(prisma);
 }
