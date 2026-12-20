@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDate } from '../utils/groupCardUtils';
 
 interface GroupCardStatsProps {
@@ -7,7 +8,7 @@ interface GroupCardStatsProps {
   nextPayoutDate: Date | null | undefined;
 }
 
-export function GroupCardStats({
+export const GroupCardStats = memo(function GroupCardStats({
   contributionAmount,
   memberCount,
   currentCycle,
@@ -37,4 +38,4 @@ export function GroupCardStats({
       </div>
     </div>
   );
-}
+});

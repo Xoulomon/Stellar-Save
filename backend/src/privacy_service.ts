@@ -20,6 +20,7 @@
 import { config } from './config';
 import { logger } from './logger';
 import { prisma } from './prisma_client';
+import { runInTransaction } from './transaction';
 
 // ── Export ────────────────────────────────────────────────────────────────────
 
@@ -83,18 +84,18 @@ export async function exportUserData(walletAddress: string): Promise<Record<stri
  * Runs all deletes in a single transaction so partial deletion is impossible.
  */
 export async function deleteUserData(walletAddress: string): Promise<void> {
-  await prisma.$transaction([
-    prisma.analyticsEvent.deleteMany({ where: { userId: walletAddress } }),
-    prisma.auditLog.deleteMany({ where: { walletAddress } }),
-    prisma.notificationPreference.deleteMany({ where: { userId: walletAddress } }),
-    prisma.notification.deleteMany({ where: { userId: walletAddress } }),
-    prisma.notificationQueue.deleteMany({ where: { userId: walletAddress } }),
-    prisma.pushSubscription.deleteMany({ where: { userId: walletAddress } }),
-    prisma.webhook.deleteMany({ where: { userId: walletAddress } }),
-    prisma.userMetrics.deleteMany({ where: { userId: walletAddress } }),
-    prisma.memberReputation.deleteMany({ where: { address: walletAddress } }),
-    prisma.refreshToken.deleteMany({ where: { walletAddress } }),
-  ]);
+  await runInTransaction(async (tx) => {
+    await tx.analyticsEvent.deleteMany({ where: { userId: walletAddress } });
+    await tx.auditLog.deleteMany({ where: { walletAddress } });
+    await tx.notificationPreference.deleteMany({ where: { userId: walletAddress } });
+    await tx.notification.deleteMany({ where: { userId: walletAddress } });
+    await tx.notificationQueue.deleteMany({ where: { userId: walletAddress } });
+    await tx.pushSubscription.deleteMany({ where: { userId: walletAddress } });
+    await tx.webhook.deleteMany({ where: { userId: walletAddress } });
+    await tx.userMetrics.deleteMany({ where: { userId: walletAddress } });
+    await tx.memberReputation.deleteMany({ where: { address: walletAddress } });
+    await tx.refreshToken.deleteMany({ where: { walletAddress } });
+  });
 
   logger.info('User data deleted', { walletAddress });
 }
@@ -129,29 +130,31 @@ export async function enforceRetention(): Promise<Record<string, number>> {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - config.privacy.piiRetentionDays);
 
-  const [analyticsEvents, auditLogs, notifications, notificationQueue] = await prisma.$transaction([
-    prisma.analyticsEvent.deleteMany({ where: { createdAt: { lt: cutoff } } }),
-    prisma.auditLog.deleteMany({ where: { createdAt: { lt: cutoff } } }),
-    prisma.notification.deleteMany({
-      where: { createdAt: { lt: cutoff }, status: { in: ['sent', 'failed'] } },
-    }),
-    prisma.notificationQueue.deleteMany({
-      where: { createdAt: { lt: cutoff }, status: 'completed' },
-    }),
-  ]);
+  const counts = await runInTransaction(async (tx) => {
+    const [analyticsEvents, auditLogs, notifications, notificationQueue] = await Promise.all([
+      tx.analyticsEvent.deleteMany({ where: { createdAt: { lt: cutoff } } }),
+      tx.auditLog.deleteMany({ where: { createdAt: { lt: cutoff } } }),
+      tx.notification.deleteMany({
+        where: { createdAt: { lt: cutoff }, status: { in: ['sent', 'failed'] } },
+      }),
+      tx.notificationQueue.deleteMany({
+        where: { createdAt: { lt: cutoff }, status: 'completed' },
+      }),
+    ]);
 
-  // Also purge expired refresh tokens
-  const expiredTokens = await prisma.refreshToken.deleteMany({
-    where: { expiresAt: { lt: new Date() } },
+    // Also purge expired refresh tokens
+    const expiredTokens = await tx.refreshToken.deleteMany({
+      where: { expiresAt: { lt: new Date() } },
+    });
+
+    return {
+      analyticsEvents: analyticsEvents.count,
+      auditLogs: auditLogs.count,
+      notifications: notifications.count,
+      notificationQueue: notificationQueue.count,
+      expiredRefreshTokens: expiredTokens.count,
+    };
   });
-
-  const counts = {
-    analyticsEvents: analyticsEvents.count,
-    auditLogs: auditLogs.count,
-    notifications: notifications.count,
-    notificationQueue: notificationQueue.count,
-    expiredRefreshTokens: expiredTokens.count,
-  };
 
   logger.info('PII retention enforcement completed', { cutoff, counts });
   return counts;

@@ -8,6 +8,8 @@
  */
 
 import { createHash } from 'crypto';
+import { runInTransaction } from './db/transaction';
+import { config } from './config';
 
 // ---------- Types ----------
 
@@ -142,4 +144,85 @@ export function getEventsEligibleForArchive(policy = DEFAULT_RETENTION): Financi
 
 export function getAuditLog(): readonly FinancialAuditEvent[] {
   return auditLog;
+}
+
+// ---------- Transactional persistence ----------
+
+export interface AuditPersistenceClient {
+  auditEvent: {
+    create(args: { data: FinancialAuditEvent }): Promise<FinancialAuditEvent>;
+  };
+  auditChainHead: {
+    upsert(args: {
+      where: { id: string };
+      create: { id: string; lastHash: string };
+      update: { lastHash: string };
+    }): Promise<unknown>;
+  };
+}
+
+/**
+ * Persist a financial audit event and advance the chain head atomically.
+ * Both writes run inside a single Prisma transaction so a failure in either
+ * leaves the audit chain consistent (no dangling event or stale head).
+ */
+export async function persistFinancialEvent(
+  client: AuditPersistenceClient,
+  params: Omit<FinancialAuditEvent, 'id' | 'timestamp' | 'hash' | 'prevHash'>
+): Promise<FinancialAuditEvent> {
+  return runInTransaction(async (tx) => {
+    const event = recordFinancialEvent(params);
+    await tx.auditEvent.create({ data: event });
+    await tx.auditChainHead.upsert({
+      where: { id: 'head' },
+      create: { id: 'head', lastHash: event.hash },
+      update: { lastHash: event.hash },
+    });
+    return event;
+  }, client);
+}
+
+/**
+ * Persist a batch of events atomically. If any write fails, the whole batch
+ * is rolled back and the in-memory chain is restored to its prior state.
+ */
+export async function persistFinancialEventsBatch(
+  client: AuditPersistenceClient,
+  batch: Array<Omit<FinancialAuditEvent, 'id' | 'timestamp' | 'hash' | 'prevHash'>>
+): Promise<FinancialAuditEvent[]> {
+  const priorLogLength = auditLog.length;
+  const priorLastHash = lastHash;
+  try {
+    return await runInTransaction(async (tx) => {
+      const events: FinancialAuditEvent[] = [];
+      for (const params of batch) {
+        const event = recordFinancialEvent(params);
+        await tx.auditEvent.create({ data: event });
+        events.push(event);
+      }
+      const head = events[events.length - 1];
+      if (head) {
+        await tx.auditChainHead.upsert({
+          where: { id: 'head' },
+          create: { id: 'head', lastHash: head.hash },
+          update: { lastHash: head.hash },
+        });
+      }
+      return events;
+    }, client);
+  } catch (err) {
+    // Roll back in-memory chain state to keep it consistent with the DB.
+    auditLog.length = priorLogLength;
+    lastHash = priorLastHash;
+    throw err;
+  }
+}
+
+// ---------- Configuration-backed retention ----------
+
+export function getConfiguredRetention(): RetentionPolicy {
+  return {
+    retainDays: config.auditRetentionDays,
+    archiveAfterDays: config.auditArchiveAfterDays,
+  };
 }

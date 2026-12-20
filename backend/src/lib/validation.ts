@@ -14,9 +14,47 @@
 import { z } from 'zod';
 
 import { AppError } from './errors';
+import { config } from '../config';
 
 import type { Request, Response, NextFunction } from 'express';
 import type { ZodTypeAny } from 'zod';
+
+// ── Structured validation error details ──────────────────────────────────────
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+  code?: string;
+}
+
+/**
+ * Error thrown/forwarded when boundary validation fails.
+ * Extends AppError so existing error-handling middleware keeps working,
+ * while exposing structured `details` for clients and tests.
+ */
+export class ValidationError extends AppError {
+  public readonly details: ValidationIssue[];
+
+  constructor(issues: ValidationIssue[], location: 'body' | 'query' | 'params' = 'body') {
+    const message = issues
+      .map((i) => `${i.path || location}: ${i.message}`)
+      .join('; ');
+    super('VALIDATION_ERROR', message || 'Validation failed', 400);
+    this.name = 'ValidationError';
+    this.details = issues;
+  }
+}
+
+function toIssues(
+  error: { issues: Array<{ path: (string | number)[]; message: string; code?: string }> },
+  location: 'body' | 'query' | 'params'
+): ValidationIssue[] {
+  return error.issues.map((e) => ({
+    path: e.path.join('.') || location,
+    message: e.message,
+    code: e.code,
+  }));
+}
 
 // ── Primitive / reusable schemas ─────────────────────────────────────────────
 
@@ -309,8 +347,51 @@ const keyIdParam = z.object({
   keyId: z.string().trim().min(1, 'keyId is required'),
 });
 
+/**
+ * Environment configuration schema (#2227).
+ *
+ * Validates all required environment variables at startup so the process
+ * fails fast on missing or malformed configuration instead of surfacing
+ * errors lazily at request time. Route handlers and services should read
+ * from the validated `config` object rather than `process.env` directly.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.string().trim().min(1, 'DATABASE_URL is required'),
+  JWT_SECRET: z.string().trim().min(1, 'JWT_SECRET is required'),
+  STELLAR_NETWORK: z.enum(['testnet', 'mainnet', 'futurenet']).default('testnet'),
+  STELLAR_HORIZON_URL: z.string().url('STELLAR_HORIZON_URL must be a valid URL'),
+  STELLAR_CONTRACT_ID: z.string().trim().min(1, 'STELLAR_CONTRACT_ID is required'),
+  REDIS_URL: z.string().url('REDIS_URL must be a valid URL').optional(),
+  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  CORS_ORIGIN: z.string().trim().default('*'),
+});
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+/**
+ * Parses and validates `process.env` against the env schema.
+ * Throws an Error listing every invalid/missing variable so startup fails fast.
+ */
+export function parseEnv(env: NodeJS.ProcessEnv = process.env): EnvConfig {
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${details}`);
+  }
+  return result.data;
+}
+
+/** Validated environment configuration, resolved once at module load. */
+export const env: EnvConfig = parseEnv();
+
 /** All named schemas, exported for route use */
 export const schemas = {
+  // Environment
+  env: envSchema,
   // Auth
   authChallenge,
   authVerify,
@@ -363,6 +444,9 @@ export const schemas = {
   keyIdParam,
 };
 
+// Re-export the validated config so consumers can import it from either module.
+export { config };
+
 // ── Middleware factories ───────────────────────────────────────────────────────
 
 type ValidatedInput<T extends ZodTypeAny> = z.infer<T>;
@@ -376,10 +460,7 @@ export function validateBody<T extends ZodTypeAny>(schema: T) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'body'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'body'), 'body'));
     }
     req.body = result.data as ValidatedInput<T>;
     next();
@@ -399,10 +480,7 @@ export function validateQuery<T extends ZodTypeAny>(schema: T) {
   ): void => {
     const result = schema.safeParse(req.query);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'query'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'query'), 'query'));
     }
     req.validatedQuery = result.data as ValidatedInput<T>;
     next();
@@ -417,10 +495,7 @@ export function validateParams<T extends ZodTypeAny>(schema: T) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.params);
     if (!result.success) {
-      const message = (result.error.issues as Array<{ path: (string | number)[]; message: string }>)
-        .map((e) => `${e.path.join('.') || 'params'}: ${e.message}`)
-        .join('; ');
-      return next(new AppError('VALIDATION_ERROR', message, 400));
+      return next(new ValidationError(toIssues(result.error, 'params'), 'params'));
     }
     Object.assign(req.params, result.data);
     next();

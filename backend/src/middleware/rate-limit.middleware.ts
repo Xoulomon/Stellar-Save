@@ -10,6 +10,7 @@ import type { Request, Response, NextFunction } from 'express';
  * Global rate limiting middleware for general endpoints.
  * - Unauthenticated traffic: per-IP limits (default: 100 req / 15 min).
  * - Authenticated traffic with user id: per-user limits (bypasses IP bucket).
+ * - Backed by the unified RateLimiter (Redis store when configured).
  */
 @Injectable()
 export class RateLimitMiddleware implements NestMiddleware {
@@ -24,6 +25,7 @@ export class RateLimitMiddleware implements NestMiddleware {
  * Strict rate limiting for authentication and admin endpoints.
  * - 10 requests per 15 minutes per IP, regardless of auth state.
  * - Applied to login, token verification, and admin operations.
+ * - Backed by the unified RateLimiter (Redis store when configured).
  */
 @Injectable()
 export class AuthRateLimitMiddleware implements NestMiddleware {

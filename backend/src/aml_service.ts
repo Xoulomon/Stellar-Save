@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { config } from './config';
 
 export enum RiskLevel {
   LOW = 'LOW',
@@ -35,12 +36,12 @@ export const MOCK_SANCTIONED_ADDRESSES = new Set<string>([
   'GBADBLACKLIST3XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
 ]);
 
-export const HIGH_VALUE_THRESHOLD = 10000; // XLM
+export const HIGH_VALUE_THRESHOLD = config.aml.highValueThreshold; // XLM
 
 // Track recent transactions per address for rapid succession detection
 const recentTxTimestamps: Map<string, number[]> = new Map();
-const RAPID_SUCCESSION_WINDOW_MS = 60_000; // 1 minute
-const RAPID_SUCCESSION_COUNT = 3;
+const RAPID_SUCCESSION_WINDOW_MS = config.aml.rapidSuccessionWindowMs;
+const RAPID_SUCCESSION_COUNT = config.aml.rapidSuccessionCount;
 
 const flagStore: ComplianceFlag[] = [];
 

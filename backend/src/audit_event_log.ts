@@ -33,6 +33,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { Gauge, Counter } from 'prom-client';
 
+import { config } from './config';
 import { adminAuthMiddleware } from './modules/auth/auth_middleware';
 import { logger } from './logger';
 import { registry } from './metrics';
@@ -193,7 +194,7 @@ export class AuditEventLog {
    *
    * Designed to run as a periodic background job.
    */
-  static async verify(limit = 100_000): Promise<VerificationResult> {
+  static async verify(limit = config.auditVerifyBatchLimit ?? 100_000): Promise<VerificationResult> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- auditEventLog model is pending Prisma migration; not yet in generated client
     const entries = await (prisma as any).auditEventLog.findMany({
       orderBy: { createdAt: 'asc' },
@@ -277,9 +278,11 @@ export class AuditEventLog {
 
   /**
    * Periodic integrity-verification job.  Call this from index.ts.
-   * Runs every `intervalMs` milliseconds (default: 1 hour).
+   * Runs every `intervalMs` milliseconds (default: configured audit verify interval).
    */
-  static startVerificationJob(intervalMs = 60 * 60 * 1000): NodeJS.Timeout {
+  static startVerificationJob(
+    intervalMs = config.auditVerifyIntervalMs ?? 60 * 60 * 1000
+  ): NodeJS.Timeout {
     logger.info('[AuditEventLog] Integrity verification job started', { intervalMs });
 
     const run = async () => {
@@ -430,7 +433,9 @@ export function createAuditRouter(): Router {
         offset: offsetStr,
       } = req.query as Record<string, string | undefined>;
 
-      const limit = Math.min(parseInt(limitStr ?? '50', 10) || 50, 200);
+      const defaultLimit = config.auditQueryDefaultLimit ?? 50;
+      const maxLimit = config.auditQueryMaxLimit ?? 200;
+      const limit = Math.min(parseInt(limitStr ?? String(defaultLimit), 10) || defaultLimit, maxLimit);
       const offset = parseInt(offsetStr ?? '0', 10) || 0;
 
       const where: Record<string, unknown> = {};

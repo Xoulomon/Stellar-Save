@@ -7,6 +7,7 @@
  *  - HALF_OPEN: Allows a trial request to check if remote service has recovered.
  */
 
+import { config } from '../config';
 import { CircuitBreakerOpenError } from './errors';
 
 export interface CircuitBreakerOptions<TResult = unknown> {
@@ -61,10 +62,11 @@ export class CircuitBreaker<TArgs extends unknown[] = unknown[], TResult = unkno
     private readonly fn: (...args: TArgs) => Promise<TResult>,
     options: CircuitBreakerOptions<TResult> = {}
   ) {
-    this.timeout = options.timeout ?? 5000;
-    this.errorThresholdPercentage = options.errorThresholdPercentage ?? 50;
-    this.resetTimeout = options.resetTimeout ?? 10000;
-    this.volumeThreshold = options.volumeThreshold ?? 3;
+    this.timeout = options.timeout ?? config.circuitBreaker.timeout;
+    this.errorThresholdPercentage =
+      options.errorThresholdPercentage ?? config.circuitBreaker.errorThresholdPercentage;
+    this.resetTimeout = options.resetTimeout ?? config.circuitBreaker.resetTimeout;
+    this.volumeThreshold = options.volumeThreshold ?? config.circuitBreaker.volumeThreshold;
     this.fallback = options.fallback;
     this.name = options.name ?? 'circuit';
     this.onStateChange = options.onStateChange;

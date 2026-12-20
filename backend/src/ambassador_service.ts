@@ -1,3 +1,6 @@
+import { runInTransaction } from './db';
+import { config } from './config';
+
 export enum AmbassadorTier {
   Bronze = 'Bronze',
   Silver = 'Silver',
@@ -37,29 +40,41 @@ export function getAmbassadorLeaderboard(): AmbassadorProfile[] {
   return [...store.values()].sort((a, b) => b.reputationScore - a.reputationScore);
 }
 
-export function distributeRewards(address: string, amount: number): void {
-  const profile = store.get(address);
-  if (!profile) throw new Error(`No ambassador profile found for ${address}`);
-  profile.rewardsEarned += amount;
+export async function distributeRewards(address: string, amount: number): Promise<void> {
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error(`Invalid reward amount: ${amount}`);
+  }
+  await runInTransaction(async () => {
+    const profile = store.get(address);
+    if (!profile) throw new Error(`No ambassador profile found for ${address}`);
+    profile.rewardsEarned += amount;
+    store.set(address, profile);
+  });
 }
 
-export function saveAmbassadorProfile(
+export async function saveAmbassadorProfile(
   address: string,
   tier: AmbassadorTier,
   reputationScore: number,
   contributionCount: number,
   referrals: number
-): AmbassadorProfile {
-  const existing = store.get(address);
-  const profile: AmbassadorProfile = {
-    address,
-    tier,
-    reputationScore,
-    contributionCount,
-    referrals,
-    rewardsEarned: existing?.rewardsEarned ?? 0,
-    awardedAt: existing?.awardedAt ?? new Date(),
-  };
-  store.set(address, profile);
-  return profile;
+): Promise<AmbassadorProfile> {
+  return runInTransaction(async () => {
+    const existing = store.get(address);
+    const profile: AmbassadorProfile = {
+      address,
+      tier,
+      reputationScore,
+      contributionCount,
+      referrals,
+      rewardsEarned: existing?.rewardsEarned ?? 0,
+      awardedAt: existing?.awardedAt ?? new Date(),
+    };
+    store.set(address, profile);
+    return profile;
+  });
+}
+
+export function getAmbassadorRewardCap(): number {
+  return config.ambassadorRewardCap;
 }

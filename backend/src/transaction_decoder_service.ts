@@ -9,8 +9,10 @@ import { Transaction } from '@stellar/stellar-sdk';
 
 import { config } from './config';
 import { logger } from './logger';
+import { runInTransaction } from './utils/transaction';
 
 import type { xdr } from '@stellar/stellar-sdk';
+import type { Prisma } from '@prisma/client';
 
 export interface DecodedOperation {
   type: string;
@@ -292,6 +294,25 @@ export class TransactionDecoderService {
       valid: false,
       reason: `Origin '${origin}' is not in the allowed list. This may be a phishing attempt.`,
     };
+  }
+
+  /**
+   * Decode and persist a transaction record atomically.
+   *
+   * The decode result and its audit trail are written together so that a
+   * failure in either write rolls back the whole operation.
+   */
+  async decodeAndPersistTransaction(
+    transactionXdr: string,
+    persist: (tx: Prisma.TransactionClient, decoded: DecodedTransaction) => Promise<void>
+  ): Promise<DecodedTransaction> {
+    const decoded = this.decodeTransaction(transactionXdr);
+
+    await runInTransaction(async (tx) => {
+      await persist(tx, decoded);
+    });
+
+    return decoded;
   }
 
   /**

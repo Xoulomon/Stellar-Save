@@ -48,6 +48,11 @@ model ContractEvent {
   @@index([eventType])
   @@index([ledgerSeq])
   @@index([timestamp])
+  @@index([txHash])
+  // Hot query: filter by contract + event type, ordered by timestamp
+  @@index([contractId, eventType, timestamp])
+  // Hot query: ledger range scans ordered by timestamp
+  @@index([ledgerSeq, timestamp])
 }
 
 // ========== NOTIFICATION MODELS (Issue #557) ==========
@@ -110,6 +115,10 @@ model Notification {
   @@index([notificationType])
   @@index([createdAt])
   @@index([sentAt])
+  // Hot query: per-user notification history ordered by creation time
+  @@index([userId, createdAt])
+  // Hot query: retry worker polling pending/failed notifications
+  @@index([status, retryCount, createdAt])
 }
 
 model NotificationQueue {
@@ -128,6 +137,8 @@ model NotificationQueue {
   @@index([status])
   @@index([scheduledFor])
   @@index([userId])
+  // Hot query: queue worker picks due items by status ordered by schedule/priority
+  @@index([status, scheduledFor, priority])
 }
 
 // ========== ANALYTICS MODELS (Issue #558) ==========
@@ -217,6 +228,12 @@ model AnalyticsEvent {
   @@index([eventName])
   @@index([createdAt])
   @@index([sessionId])
+  // Hot query: per-user event timeline ordered by time
+  @@index([userId, createdAt])
+  // Hot query: per-group event timeline ordered by time
+  @@index([groupId, createdAt])
+  // Hot query: event type aggregation over a time window
+  @@index([eventType, createdAt])
 }
 
 model AnalyticsReport {
@@ -256,6 +273,10 @@ model IndexedTransaction {
   @@index([ledgerSeq])
   @@index([sourceAccount])
   @@index([createdAt])
+  // Hot query: account transaction history ordered by ledger/time
+  @@index([sourceAccount, ledgerSeq])
+  // Hot query: ledger range scans ordered by creation time
+  @@index([ledgerSeq, createdAt])
 }
 
 // ========== WEB PUSH SUBSCRIPTION MODELS ==========
@@ -301,6 +322,10 @@ model Webhook {
   @@index([groupId])
   @@index([isActive])
   @@index([createdAt])
+  // Hot query: dispatch active webhooks for a group
+  @@index([groupId, isActive])
+  // Hot query: dispatch active webhooks for a user
+  @@index([userId, isActive])
 }
 
 // ========== AUDIT LOG MODELS (Issue #799) ==========
@@ -319,6 +344,10 @@ model AuditLog {
   @@index([walletAddress])
   @@index([path])
   @@index([createdAt])
+  // Hot query: per-wallet audit trail ordered by time
+  @@index([walletAddress, createdAt])
+  // Hot query: endpoint audit trail ordered by time
+  @@index([path, createdAt])
 }
 
 // ========== EVENT-SOURCING AUDIT LOG (Issue #1 — tamper-evident hash chain) ==========
@@ -350,6 +379,10 @@ model AuditEventLog {
   @@index([resourceType])
   @@index([resourceId])
   @@index([createdAt])
+  // Hot query: resource history ordered by time
+  @@index([resourceType, resourceId, createdAt])
+  // Hot query: actor history ordered by time
+  @@index([actor, createdAt])
 }
 
 // ========== PRIVACY / GDPR MODELS (Issue #1107) ==========
@@ -383,6 +416,10 @@ model RefreshToken {
   @@index([walletAddress])
   @@index([familyId])
   @@index([expiresAt])
+  // Hot query: active token lookup per wallet
+  @@index([walletAddress, revokedAt, expiresAt])
+  // Hot query: token family revocation sweep
+  @@index([familyId, revokedAt])
 }
 
 // ========== REPUTATION MODELS (Issue #800) ==========
@@ -456,6 +493,8 @@ model ApiKey {
   @@index([userId])
   @@index([keyHash])
   @@index([isActive])
+  // Hot query: active key lookup per user
+  @@index([userId, isActive])
 }
 
 model ApiKeyUsage {
@@ -468,6 +507,8 @@ model ApiKeyUsage {
 
   @@index([keyId])
   @@index([createdAt])
+  // Hot query: per-key usage over a time window
+  @@index([keyId, createdAt])
 }
 
 // ========== KYC MODELS (Issue #1024) ==========
@@ -522,6 +563,10 @@ model RampTransaction {
   @@index([anchorId])
   @@index([status])
   @@index([startedAt])
+  // Hot query: per-user ramp history ordered by start time
+  @@index([userId, startedAt])
+  // Hot query: pending ramp transactions by status ordered by start time
+  @@index([status, startedAt])
 }
 
 // ========== NORMALIZED TRANSACTION MODEL (Issue #1508) ==========
@@ -557,4 +602,14 @@ model Transaction {
   @@index([status])
   @@index([createdAt])
   @@index([confirmedAt])
+  // Hot query: per-user transaction history ordered by creation time
+  @@index([userId, createdAt])
+  // Hot query: per-group transaction history ordered by creation time
+  @@index([groupId, createdAt])
+  // Hot query: per-wallet transaction history ordered by creation time
+  @@index([walletAddress, createdAt])
+  // Hot query: status sweeps (pending/confirmed reconciliation) ordered by time
+  @@index([status, createdAt])
+  // Hot query: type + status reporting over a time window
+  @@index([type, status, createdAt])
 }

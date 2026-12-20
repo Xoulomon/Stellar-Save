@@ -10,6 +10,9 @@
 
 import { Router } from 'express';
 
+import { config } from '../config';
+import { cacheService } from '../cacheMiddleware';
+import { rateLimiter } from '../rate_limiter';
 import type { ContractEventIndexer } from '../contract_event_indexer';
 import type { Request, Response } from 'express';
 
@@ -64,7 +67,14 @@ export function createSseRouter(_eventIndexer: ContractEventIndexer): Router {
    *   groupId  – optional, scope to a single group
    *   types    – optional comma-separated event types to filter
    */
-  router.get('/stream', (req: Request, res: Response) => {
+  router.get('/stream', async (req: Request, res: Response) => {
+    // Apply the unified rate limiter before opening a long-lived connection
+    const allowed = await rateLimiter.check(req);
+    if (!allowed) {
+      res.status(429).json({ error: 'Too many requests' });
+      return;
+    }
+
     // SSE headers
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -79,13 +89,17 @@ export function createSseRouter(_eventIndexer: ContractEventIndexer): Router {
     res.write(`event: connected\ndata: {"status":"ok"}\n\n`);
 
     // Keep-alive ping every 25 s (prevents proxies from closing idle connections)
+    const keepAliveInterval = config.sseKeepAliveIntervalMs;
     const keepAlive = setInterval(() => {
       try {
         res.write(': keepalive\n\n');
       } catch {
         /* closed */
       }
-    }, 25_000);
+    }, keepAliveInterval);
+
+    // Register the connection in the shared cache abstraction for observability
+    await cacheService.set(`sse:client:${key}:${Date.now()}`, true, keepAliveInterval * 2);
 
     const cleanup = addClient(key, res);
 

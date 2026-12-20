@@ -2,11 +2,15 @@ import * as crypto from 'crypto';
 
 import { Router } from 'express';
 
+import { cacheService } from '../cacheMiddleware';
+import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { fetchWithCorrelationId } from '../lib/http';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
+import { runInTransaction } from '../lib/transaction';
 import { logger } from '../logger';
 import { prisma } from '../prisma_client';
+import { rateLimiter } from '../rate_limiter';
 
 import type { Request, Response, NextFunction } from 'express';
 
@@ -34,11 +38,21 @@ interface WebhookDb {
 
 const webhookDb = prisma as unknown as WebhookDb;
 
+const WEBHOOK_LIST_CACHE_TTL_SECONDS = config.cache.webhookListTtlSeconds;
+const WEBHOOK_DELIVERY_TIMEOUT_MS = config.webhooks.deliveryTimeoutMs;
+
+function webhookListCacheKey(userId: string): string {
+  return `webhooks:list:${userId}`;
+}
+
 export function createWebhookRouter(): Router {
   const router = Router();
 
   // POST /api/webhooks — register a new webhook
-  router.post('/', async (req: Request, res: Response, next: NextFunction) => {
+  router.post(
+    '/',
+    rateLimiter({ windowMs: 60_000, max: 30, keyPrefix: 'webhooks:create' }),
+    async (req: Request, res: Response, next: NextFunction) => {
     const { userId, groupId, url, events, secret, description } = req.body;
 
     if (!userId || !url || !events || !Array.isArray(events) || events.length === 0) {
@@ -54,21 +68,26 @@ export function createWebhookRouter(): Router {
     const webhookSecret = secret || crypto.randomBytes(32).toString('hex');
 
     try {
-      const webhook = await webhookDb.webhook.create({
-        data: {
-          userId,
-          groupId: groupId || null,
-          url,
-          events,
-          secret: webhookSecret,
-          description: description || null,
-        },
+      const webhook = await runInTransaction(async (tx) => {
+        const txDb = tx as unknown as WebhookDb;
+        return txDb.webhook.create({
+          data: {
+            userId,
+            groupId: groupId || null,
+            url,
+            events,
+            secret: webhookSecret,
+            description: description || null,
+          },
+        });
       });
+      await cacheService.invalidate(webhookListCacheKey(userId as string));
       return res.status(201).json({ ...webhook, secret: webhookSecret });
     } catch {
       return next(new AppError('WEBHOOK_CREATE_FAILED', 'Failed to create webhook', 500));
     }
-  });
+    }
+  );
 
   // GET /api/webhooks?userId=...&page=...&pageSize=... — list webhooks for a user
   router.get('/', async (req: Request, res: Response, next: NextFunction) => {
@@ -83,10 +102,18 @@ export function createWebhookRouter(): Router {
     }
 
     try {
-      const webhooks = await webhookDb.webhook.findMany({
-        where: { userId: userId as string },
-        orderBy: { createdAt: 'desc' },
-      });
+      const cacheKey = webhookListCacheKey(userId as string);
+      const cached = await cacheService.get<WebhookItem[]>(cacheKey);
+      let webhooks: WebhookItem[];
+      if (cached) {
+        webhooks = cached;
+      } else {
+        webhooks = await webhookDb.webhook.findMany({
+          where: { userId: userId as string },
+          orderBy: { createdAt: 'desc' },
+        });
+        await cacheService.set(cacheKey, webhooks, WEBHOOK_LIST_CACHE_TTL_SECONDS);
+      }
       // Mask secrets in list response
       const masked = webhooks.map((w: WebhookItem) => ({ ...w, secret: undefined }));
       return res.json(paginateArray(masked, pagination));
@@ -132,12 +159,18 @@ export function createWebhookRouter(): Router {
     if (description !== undefined) updateData.description = description;
 
     try {
-      const existing = await webhookDb.webhook.findFirst({ where: { id, userId } });
-      if (!existing) return next(new AppError('WEBHOOK_NOT_FOUND', 'Webhook not found', 404));
-
-      const updated = await webhookDb.webhook.update({ where: { id }, data: updateData });
+      const updated = await runInTransaction(async (tx) => {
+        const txDb = tx as unknown as WebhookDb;
+        const existing = await txDb.webhook.findFirst({ where: { id, userId } });
+        if (!existing) {
+          throw new AppError('WEBHOOK_NOT_FOUND', 'Webhook not found', 404);
+        }
+        return txDb.webhook.update({ where: { id }, data: updateData });
+      });
+      await cacheService.invalidate(webhookListCacheKey(userId as string));
       return res.json({ ...updated, secret: undefined });
-    } catch {
+    } catch (err: unknown) {
+      if (err instanceof AppError) return next(err);
       return next(new AppError('WEBHOOK_UPDATE_FAILED', 'Failed to update webhook', 500));
     }
   });
@@ -150,14 +183,20 @@ export function createWebhookRouter(): Router {
     if (!userId) return next(new AppError('MISSING_FIELDS', 'userId query param is required', 400));
 
     try {
-      const existing = await webhookDb.webhook.findFirst({
-        where: { id, userId: userId as string },
+      await runInTransaction(async (tx) => {
+        const txDb = tx as unknown as WebhookDb;
+        const existing = await txDb.webhook.findFirst({
+          where: { id, userId: userId as string },
+        });
+        if (!existing) {
+          throw new AppError('WEBHOOK_NOT_FOUND', 'Webhook not found', 404);
+        }
+        await txDb.webhook.delete({ where: { id } });
       });
-      if (!existing) return next(new AppError('WEBHOOK_NOT_FOUND', 'Webhook not found', 404));
-
-      await webhookDb.webhook.delete({ where: { id } });
+      await cacheService.invalidate(webhookListCacheKey(userId as string));
       return res.json({ success: true });
-    } catch {
+    } catch (err: unknown) {
+      if (err instanceof AppError) return next(err);
       return next(new AppError('WEBHOOK_DELETE_FAILED', 'Failed to delete webhook', 500));
     }
   });
@@ -203,7 +242,7 @@ export async function deliverWebhookEvent(
             'X-Webhook-Timestamp': timestamp,
           },
           body,
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(WEBHOOK_DELIVERY_TIMEOUT_MS),
         });
         if (!res.ok) {
           logger.error(`Webhook delivery failed for ${webhook.id}: HTTP ${res.status}`);

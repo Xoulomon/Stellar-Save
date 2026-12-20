@@ -7,6 +7,11 @@
  * Note: The actual audit event writing functionality was removed in Issue #1696
  * as it was not actively used. Historical event types are documented below
  * for reference if audit logging is re-implemented.
+ *
+ * Configuration: This module reads no environment variables directly. Any
+ * configuration required by future audit logging implementations must be
+ * obtained from the centralized, schema-validated config module
+ * (`backend/src/config.ts`) rather than via `process.env`.
  */
 
 /**

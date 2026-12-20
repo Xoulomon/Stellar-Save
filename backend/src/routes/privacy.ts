@@ -3,7 +3,9 @@ import { Router } from 'express';
 import { jwtAuthMiddleware } from '../modules/auth/auth_middleware';
 import { AppError } from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
+import { createEnvelope } from '../lib/response-envelope';
 import { logger } from '../logger';
+import { runInTransaction } from '../lib/transaction';
 import {
   exportUserData,
   deleteUserData,
@@ -41,16 +43,20 @@ export function createPrivacyRouter(): Router {
     let requestId: string | undefined;
 
     try {
-      const req_ = await createPrivacyRequest(walletAddress, 'export');
-      requestId = req_.id;
+      const data = await runInTransaction(async () => {
+        const req_ = await createPrivacyRequest(walletAddress, 'export');
+        requestId = req_.id;
 
-      const data = await exportUserData(walletAddress);
+        const exported = await exportUserData(walletAddress);
 
-      await completePrivacyRequest(requestId, 'completed');
+        await completePrivacyRequest(requestId, 'completed');
+
+        return exported;
+      });
 
       logger.info('Privacy export completed', { walletAddress });
       res.setHeader('Content-Disposition', `attachment; filename="stellar-save-data-export.json"`);
-      return res.status(200).json(data);
+      return res.json(createEnvelope(data));
     } catch (error) {
       if (requestId) await completePrivacyRequest(requestId, 'failed').catch(() => {});
       logger.error('Privacy export failed', { walletAddress, error: String(error) });
@@ -70,15 +76,17 @@ export function createPrivacyRouter(): Router {
     let requestId: string | undefined;
 
     try {
-      const req_ = await createPrivacyRequest(walletAddress, 'deletion');
-      requestId = req_.id;
+      await runInTransaction(async () => {
+        const req_ = await createPrivacyRequest(walletAddress, 'deletion');
+        requestId = req_.id;
 
-      await deleteUserData(walletAddress);
+        await deleteUserData(walletAddress);
 
-      await completePrivacyRequest(requestId, 'completed');
+        await completePrivacyRequest(requestId, 'completed');
+      });
 
       logger.info('Privacy deletion completed', { walletAddress });
-      return res.status(200).json({ message: 'All personal data has been permanently deleted.' });
+      return res.json(createEnvelope({ message: 'All personal data has been permanently deleted.' }));
     } catch (error) {
       if (requestId) await completePrivacyRequest(requestId, 'failed').catch(() => {});
       logger.error('Privacy deletion failed', { walletAddress, error: String(error) });
@@ -108,7 +116,7 @@ export function createPrivacyRouter(): Router {
         prisma.privacyRequest.count({ where }),
       ]);
 
-      return res.status(200).json(buildPaginatedResponse(requests, total, page, pageSize));
+      return res.json(buildPaginatedResponse(requests, total, page, pageSize));
     } catch (error) {
       logger.error('Error fetching privacy requests', { error: String(error) });
       return next(

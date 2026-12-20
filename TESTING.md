@@ -1,18 +1,13 @@
 # Testing
 
-## Soroban Contract Coverage
+This document has been consolidated. See [docs/testing.md](docs/testing.md) for the full testing guide.
 
-Run the `stellar-save` contract coverage gate from the repository root:
+## Quick Reference
 
-```sh
-cargo tarpaulin --config tarpaulin.toml
-```
+- **Full test suite**: `./scripts/test.sh`
+- **Contract tests**: `cargo test --workspace`
+- **Contract coverage**: `cargo tarpaulin --config tarpaulin.toml`
+- **Frontend tests**: `cd frontend && pnpm test:run`
+- **Mutation testing**: See [docs/testing.md#mutation-testing](docs/testing.md#mutation-testing)
 
-The command scopes instrumentation to `contracts/stellar-save` and exits
-unsuccessfully when line coverage is below **85%**. The pre-push hook runs this
-same command automatically. Install Tarpaulin once with
-`cargo install cargo-tarpaulin --locked` if it is not available locally.
-
-The latest coverage recorded in [`contracts/coverage-baseline.json`](contracts/coverage-baseline.json)
-is **93.04%** for `stellar-save` (842 of 905 lines). This is the checked-in
-baseline, not a fresh measurement from this change.
+For detailed testing instructions including setup, mocking, snapshots, and CI/CD, see [docs/testing.md](docs/testing.md).

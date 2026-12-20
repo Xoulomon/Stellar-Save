@@ -1,14 +1,22 @@
 import { Router } from 'express';
 
 import { config } from '../config';
-import { AppError } from '../lib/errors';
+import {
+  AppError,
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} from '../lib/errors';
 import { parsePagination, buildPaginatedResponse } from '../lib/pagination';
 import { logger } from '../logger';
-import { NotificationService } from '../notification_service';
-import { NotificationTemplateManager } from '../notification_template_manager';
-import { PushNotificationService } from '../push_notification_service';
-import { UserPreferenceManager } from '../user_preference_manager';
-import { WebPushService } from '../web_push_service';
+import { runInTransaction } from '../lib/transaction';
+import { validateBody } from '../middleware/validate';
+import { NotificationService } from '../modules/notifications/notification_service';
+import { NotificationTemplateManager } from '../modules/notifications/notification_template_manager';
+import { PushNotificationService } from '../modules/notifications/push_notification_service';
+import { WebPushService } from '../modules/notifications/web_push_service';
+import { updatePreferencesSchema } from '../modules/notifications/notification.schemas';
+import { UserPreferenceManager } from '../modules/users/user_preference_manager';
 
 import type { Request, Response, NextFunction } from 'express';
 
@@ -44,38 +52,43 @@ export function createNotificationRouter(): Router {
    * PUT /api/v1/notifications/preferences/:userId
    * Update user's notification preferences
    */
-  router.put('/preferences/:userId', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const { userId } = req.params;
-      const {
-        emailNotifications,
-        pushNotifications,
-        contributionReminders,
-        groupUpdates,
-        payoutNotifications,
-        emailFrequency,
-      } = req.body;
+  router.put(
+    '/preferences/:userId',
+    validateBody(updatePreferencesSchema),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { userId } = req.params;
+        const {
+          emailNotifications,
+          pushNotifications,
+          contributionReminders,
+          groupUpdates,
+          payoutNotifications,
+          emailFrequency,
+        } = req.body;
 
-      // Validate frequency
-      if (emailFrequency && !['immediate', 'daily', 'weekly', 'never'].includes(emailFrequency)) {
-        return next(new AppError('INVALID_EMAIL_FREQUENCY', 'Invalid emailFrequency', 400));
+        const updated = await runInTransaction(async (tx) => {
+          return UserPreferenceManager.updatePreferences(
+            userId,
+            {
+              emailNotifications,
+              pushNotifications,
+              contributionReminders,
+              groupUpdates,
+              payoutNotifications,
+              emailFrequency,
+            },
+            tx
+          );
+        });
+
+        res.json({ message: 'Preferences updated', preferences: updated });
+      } catch (error) {
+        logger.error('Error updating preferences', { error: String(error) });
+        next(new AppError('PREFERENCES_UPDATE_FAILED', 'Failed to update preferences', 500));
       }
-
-      const updated = await UserPreferenceManager.updatePreferences(userId, {
-        emailNotifications,
-        pushNotifications,
-        contributionReminders,
-        groupUpdates,
-        payoutNotifications,
-        emailFrequency,
-      });
-
-      res.json({ message: 'Preferences updated', preferences: updated });
-    } catch (error) {
-      logger.error('Error updating preferences', { error: String(error) });
-      next(new AppError('PREFERENCES_UPDATE_FAILED', 'Failed to update preferences', 500));
     }
-  });
+  );
 
   /**
    * GET /api/v1/notifications/preferences/stats
@@ -101,15 +114,16 @@ export function createNotificationRouter(): Router {
 
       if (!userId || !deviceToken || !platform) {
         return next(
-          new AppError('MISSING_FIELDS', 'userId, deviceToken, and platform are required', 400)
+          new BadRequestError(
+            'MISSING_FIELDS',
+            'userId, deviceToken, and platform are required'
+          )
         );
       }
 
-      const registered = await UserPreferenceManager.registerDeviceToken(
-        userId,
-        deviceToken,
-        platform
-      );
+      const registered = await runInTransaction(async (tx) => {
+        return UserPreferenceManager.registerDeviceToken(userId, deviceToken, platform, tx);
+      });
 
       res.status(201).json({
         message: 'Device token registered',
@@ -131,7 +145,9 @@ export function createNotificationRouter(): Router {
       try {
         const { userId, deviceToken } = req.params;
 
-        const unregistered = await UserPreferenceManager.unregisterDeviceToken(userId, deviceToken);
+        const unregistered = await runInTransaction(async (tx) => {
+          return UserPreferenceManager.unregisterDeviceToken(userId, deviceToken, tx);
+        });
 
         res.json({
           message: 'Device token unregistered',
@@ -156,7 +172,9 @@ export function createNotificationRouter(): Router {
     try {
       const { token } = req.params;
 
-      await UserPreferenceManager.unsubscribeUser(token);
+      await runInTransaction(async (tx) => {
+        return UserPreferenceManager.unsubscribeUser(token, tx);
+      });
 
       // Return HTML for email link
       res.send(`
@@ -170,7 +188,7 @@ export function createNotificationRouter(): Router {
       `);
     } catch (error) {
       logger.error('Error unsubscribing user', { error: String(error) });
-      next(new AppError('INVALID_UNSUBSCRIBE_TOKEN', 'Invalid unsubscribe token', 400));
+      next(new BadRequestError('INVALID_UNSUBSCRIBE_TOKEN', 'Invalid unsubscribe token'));
     }
   });
 
@@ -182,7 +200,9 @@ export function createNotificationRouter(): Router {
     try {
       const { userId } = req.params;
 
-      const updated = await UserPreferenceManager.resubscribeUser(userId);
+      const updated = await runInTransaction(async (tx) => {
+        return UserPreferenceManager.resubscribeUser(userId, tx);
+      });
 
       res.json({
         message: 'User resubscribed to notifications',
@@ -206,7 +226,7 @@ export function createNotificationRouter(): Router {
 
       if (!to || !templateId || !templateData) {
         return next(
-          new AppError('MISSING_FIELDS', 'to, templateId, and templateData are required', 400)
+          new BadRequestError('MISSING_FIELDS', 'to, templateId, and templateData are required')
         );
       }
 
@@ -220,10 +240,9 @@ export function createNotificationRouter(): Router {
 
         if (!shouldSend) {
           return next(
-            new AppError(
+            new ForbiddenError(
               'EMAIL_NOTIFICATIONS_DISABLED',
-              'User has disabled email notifications for this type',
-              403
+              'User has disabled email notifications for this type'
             )
           );
         }
@@ -250,7 +269,7 @@ export function createNotificationRouter(): Router {
       const { userId, title, body, data } = req.body;
 
       if (!userId || !title || !body) {
-        return next(new AppError('MISSING_FIELDS', 'userId, title, and body are required', 400));
+        return next(new BadRequestError('MISSING_FIELDS', 'userId, title, and body are required'));
       }
 
       const shouldSend = await UserPreferenceManager.shouldSendNotification(
@@ -261,11 +280,7 @@ export function createNotificationRouter(): Router {
 
       if (!shouldSend) {
         return next(
-          new AppError(
-            'PUSH_NOTIFICATIONS_DISABLED',
-            'User has disabled push notifications',
-            403
-          )
+          new ForbiddenError('PUSH_NOTIFICATIONS_DISABLED', 'User has disabled push notifications')
         );
       }
 
@@ -290,7 +305,7 @@ export function createNotificationRouter(): Router {
       const { userId, title, body, data } = req.body;
 
       if (!userId || !title || !body) {
-        return next(new AppError('MISSING_FIELDS', 'userId, title, and body are required', 400));
+        return next(new BadRequestError('MISSING_FIELDS', 'userId, title, and body are required'));
       }
 
       const shouldSend = await UserPreferenceManager.shouldSendNotification(
@@ -301,11 +316,7 @@ export function createNotificationRouter(): Router {
 
       if (!shouldSend) {
         return next(
-          new AppError(
-            'PUSH_NOTIFICATIONS_DISABLED',
-            'User has disabled push notifications',
-            403
-          )
+          new ForbiddenError('PUSH_NOTIFICATIONS_DISABLED', 'User has disabled push notifications')
         );
       }
 
@@ -356,7 +367,7 @@ export function createNotificationRouter(): Router {
       const template = await NotificationTemplateManager.getTemplate(templateId);
 
       if (!template) {
-        return next(new AppError('TEMPLATE_NOT_FOUND', 'Template not found', 404));
+        return next(new NotFoundError('TEMPLATE_NOT_FOUND', 'Template not found'));
       }
 
       res.json(template);
@@ -375,15 +386,22 @@ export function createNotificationRouter(): Router {
       const { id, name, subject, body, type } = req.body;
 
       if (!id || !name || !body || !type) {
-        return next(new AppError('MISSING_FIELDS', 'id, name, body, and type are required', 400));
+        return next(
+          new BadRequestError('MISSING_FIELDS', 'id, name, body, and type are required')
+        );
       }
 
-      const template = await NotificationTemplateManager.createTemplate({
-        id,
-        name,
-        subject,
-        body,
-        type,
+      const template = await runInTransaction(async (tx) => {
+        return NotificationTemplateManager.createTemplate(
+          {
+            id,
+            name,
+            subject,
+            body,
+            type,
+          },
+          tx
+        );
       });
 
       res.status(201).json(template);
@@ -402,7 +420,9 @@ export function createNotificationRouter(): Router {
       const { templateId } = req.params;
       const updates = req.body;
 
-      const template = await NotificationTemplateManager.updateTemplate(templateId, updates);
+      const template = await runInTransaction(async (tx) => {
+        return NotificationTemplateManager.updateTemplate(templateId, updates, tx);
+      });
 
       res.json(template);
     } catch (error) {
@@ -421,7 +441,9 @@ export function createNotificationRouter(): Router {
       try {
         const { templateId } = req.params;
 
-        await NotificationTemplateManager.deleteTemplate(templateId);
+        await runInTransaction(async (tx) => {
+          return NotificationTemplateManager.deleteTemplate(templateId, tx);
+        });
 
         res.json({ message: 'Template deleted' });
       } catch (error) {

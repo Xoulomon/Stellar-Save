@@ -1,4 +1,5 @@
 import type { UserPreference, Group, UserInteraction, Recommendation } from './models';
+import { config } from './config';
 
 export class RecommendationEngine {
   private groups: Group[] = [];
@@ -34,6 +35,8 @@ export class RecommendationEngine {
     const pref = this.preferences.get(userId);
     if (!pref) return [];
 
+    const durationTolerance = config.recommendation.durationToleranceSeconds;
+
     return this.groups
       .map((group) => {
         let score = 0;
@@ -45,7 +48,7 @@ export class RecommendationEngine {
         // Duration score
         if (
           pref.preferredDuration &&
-          Math.abs(group.cycleDuration - pref.preferredDuration) < 86400 * 7
+          Math.abs(group.cycleDuration - pref.preferredDuration) < durationTolerance
         ) {
           score += 2; // Close to preferred duration (within a week)
         }
@@ -86,7 +89,7 @@ export class RecommendationEngine {
       const union = new Set([...userGroups, ...otherGroups]);
       const similarity = union.size === 0 ? 0 : intersection.size / union.size;
 
-      if (similarity > 0) {
+      if (similarity > config.recommendation.minSimilarity) {
         otherGroups.forEach((groupId) => {
           if (!userGroups.has(groupId)) {
             const currentScore = recommendations.get(groupId) || 0;

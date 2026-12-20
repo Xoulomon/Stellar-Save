@@ -5,10 +5,12 @@
 
 import { CronJob } from 'cron';
 
+import { config } from '../config';
 import { jobRetryPolicy, withRetry } from '../lib/retry_policies';
 import { StellarClient } from '../lib/stellar_client';
 import { logger } from '../logger';
 import { KeeperHandler } from './handlers/keeper.handler';
+import { JobQueue } from './job_queue';
 
 import type { IStellarClient } from '../lib/stellar_client';
 
@@ -16,7 +18,7 @@ export class KeeperJob {
   private contractId: string;
   private stellarClient: IStellarClient;
   private db: unknown;
-  private task?: CronJob;
+  private queue: JobQueue;
   private handler?: KeeperHandler;
   /** Guards against overlapping runs (cron tick while a previous run is in flight). */
   private running = false;
@@ -31,21 +33,41 @@ export class KeeperJob {
       this.stellarClient = rpcUrlOrClient;
     }
     this.db = dbClient;
+    this.queue = new JobQueue({
+      name: 'keeper',
+      retryPolicy: jobRetryPolicy,
+      onRetry: (err, attempt) =>
+        logger.warn('[keeper] runOnce attempt failed, retrying', {
+          contractId: this.contractId,
+          attempt,
+          error: String(err),
+        }),
+      onDeadLetter: (err, attempts) =>
+        logger.error('[keeper] runOnce failed after retries', {
+          contractId: this.contractId,
+          attempts,
+          error: String(err),
+        }),
+    });
+  }
+
+  /** Resolves the RPC URL from validated config when no client/URL was injected. */
+  private resolveRpcUrl(): string {
+    return config.stellar.rpcUrl;
   }
 
   start(schedule: string): void {
     this.handler = new KeeperHandler(this.contractId, this.stellarClient, this.db);
-    this.task = new CronJob(schedule, () => {
+    this.queue.schedule(schedule, () => {
       this.runOnce().catch((err) =>
         logger.error('[keeper] runOnce uncaught error', { error: String(err) })
       );
     });
-    this.task.start();
     logger.info('[keeper] started', { schedule, contractId: this.contractId });
   }
 
   stop(): void {
-    this.task?.stop();
+    this.queue.stop();
     logger.info('[keeper] stopped');
   }
 
@@ -63,18 +85,16 @@ export class KeeperJob {
 
     this.running = true;
     try {
-      const result = await withRetry(
+      const outcome = await this.queue.run(
         () => this.handler!.execute(),
-        jobRetryPolicy,
-        (err, attempt) =>
-          logger.warn('[keeper] runOnce attempt failed, retrying', {
-            contractId: this.contractId,
-            attempt,
-            error: String(err),
-          })
+        { contractId: this.contractId }
       );
 
-      const key = this.dedupeKey(result);
+      if (!outcome.ok) {
+        throw outcome.error;
+      }
+
+      const key = this.dedupeKey(outcome.value);
       if (key !== undefined && key === this.lastProcessedKey) {
         logger.info('[keeper] runOnce skipped: already processed', {
           contractId: this.contractId,
@@ -85,12 +105,6 @@ export class KeeperJob {
       if (key !== undefined) {
         this.lastProcessedKey = key;
       }
-    } catch (err) {
-      logger.error('[keeper] runOnce failed after retries', {
-        contractId: this.contractId,
-        error: String(err),
-      });
-      throw err;
     } finally {
       this.running = false;
     }
@@ -116,10 +130,11 @@ export class KeeperJob {
 export function startKeeperJob(
   schedule: string,
   contractId: string,
-  rpcUrlOrClient: string | IStellarClient,
+  rpcUrlOrClient?: string | IStellarClient,
   dbClient?: unknown
 ): KeeperJob {
-  const job = new KeeperJob(contractId, rpcUrlOrClient, dbClient);
+  const clientOrUrl = rpcUrlOrClient ?? config.stellar.rpcUrl;
+  const job = new KeeperJob(contractId, clientOrUrl, dbClient);
   job.start(schedule);
   return job;
 }

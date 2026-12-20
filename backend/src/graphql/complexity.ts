@@ -3,10 +3,12 @@ import depthLimit from 'graphql-depth-limit';
 
 import type { ValidationContext, ASTVisitor } from 'graphql';
 
+import { config } from '../config';
+
 // ── Limits ────────────────────────────────────────────────────────────────────
 
-export const MAX_DEPTH = 5;
-export const MAX_COMPLEXITY = 100;
+export const MAX_DEPTH = config.graphql.maxDepth;
+export const MAX_COMPLEXITY = config.graphql.maxComplexity;
 
 // ── Depth limit rule ──────────────────────────────────────────────────────────
 
