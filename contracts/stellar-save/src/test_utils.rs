@@ -296,7 +296,7 @@ pub fn store_token_config(env: &Env, group_id: u64, token: &Address) {
 /// * `group_id` - Numeric identifier for the group
 /// * `creator`  - Address of the group creator / owner
 pub fn store_test_group(env: &Env, group_id: u64, creator: &Address) {
-    let g = Group::new(
+    let g = Group::new_legacy(
         env,
         group_id,
         creator.clone(),
@@ -326,7 +326,7 @@ pub fn store_test_group_with_status(
     creator: &Address,
     status: GroupStatus,
 ) {
-    let g = Group::new(
+    let g = Group::new_legacy(
         env,
         group_id,
         creator.clone(),

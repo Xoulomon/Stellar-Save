@@ -210,7 +210,7 @@ mod tests {
     /// Store a minimal completed group + member profile.
     fn setup(env: &Env, group_id: u64, member: &Address) {
         let creator = Address::generate(env);
-        let mut g = Group::new(group_id, creator.clone(), 100, 604800, 5, 2, 1000, 0);
+        let mut g = Group::new_legacy(group_id, creator.clone(), 100, 604800, 5, 2, 1000, 0);
         g.status = GroupStatus::Completed;
         g.member_count = 1;
 
@@ -326,7 +326,7 @@ mod tests {
 
         // Active group (not terminal)
         let creator = Address::generate(&env);
-        let g = Group::new(1, creator, 100, 604800, 5, 2, 1000, 0);
+        let g = Group::new_legacy(1, creator, 100, 604800, 5, 2, 1000, 0);
         env.storage()
             .persistent()
             .set(&StorageKeyBuilder::group_data(1), &g);

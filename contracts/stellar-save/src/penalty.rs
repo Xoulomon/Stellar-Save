@@ -176,17 +176,24 @@ pub fn apply_penalty(
     // 4. Load current penalty state
     let mut state = load_penalty_state(env, group_id, member.clone());
 
-    // 5. Increment missed cycles
-    state.missed_cycles = state.missed_cycles.saturating_add(1);
+    // 5. Increment missed cycles with overflow protection
+    state.missed_cycles = state
+        .missed_cycles
+        .checked_add(1)
+        .ok_or(StellarSaveError::Overflow)?;
 
     // 6. Calculate penalty
     let penalty_amount = calculate_penalty(group.contribution_amount, state.missed_cycles, &config);
 
-    // 7. Deduct from group balance (safe: saturating to avoid underflow)
+    // 7. Deduct from group balance with overflow/underflow protection
     if penalty_amount > 0 {
         let balance_key = StorageKeyBuilder::group_balance(group_id);
         let current_balance: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
-        let new_balance = current_balance.saturating_sub(penalty_amount);
+        // Use checked_sub so an unexpected underflow is surfaced as Overflow
+        // rather than silently wrapping to a large positive number.
+        let new_balance = current_balance
+            .checked_sub(penalty_amount)
+            .ok_or(StellarSaveError::Overflow)?;
         env.storage().persistent().set(&balance_key, &new_balance);
 
         // Accumulate total penalty for this member
@@ -287,8 +294,11 @@ pub fn recover_penalty(
         .ok_or(StellarSaveError::Overflow)?;
     env.storage().persistent().set(&balance_key, &new_balance);
 
-    // 6. Decrement missed cycles and reset accumulated penalty
-    state.missed_cycles = state.missed_cycles.saturating_sub(1);
+    // 6. Decrement missed cycles with underflow protection
+    state.missed_cycles = state
+        .missed_cycles
+        .checked_sub(1)
+        .ok_or(StellarSaveError::Overflow)?;
     if state.missed_cycles == 0 {
         state.total_penalty = 0;
     }

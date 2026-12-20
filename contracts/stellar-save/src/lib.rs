@@ -4,10 +4,25 @@
 //!
 //! A decentralized rotational savings and credit association (ROSCA) built on Stellar Soroban.
 //!
-//! ## Module layout
-//! - `types`:   Core contract-level types (`ContractConfig`, `MemberProfile`, etc.)
-//! - `contract`: All `#[contractimpl]` entry-point methods (thin facades to domain modules)
-//! - `group`, `contribution`, `payout`, `storage`, …: Domain modules
+//! ## Module layout (issue #2249 — explicit module boundaries)
+//!
+//! | Module              | Responsibility                                                       |
+//! |---------------------|----------------------------------------------------------------------|
+//! | `contract`          | `#[contractimpl]` entry-points; thin facades — no business logic.   |
+//! | `error`             | Canonical error enum `ContractError` / type aliases (issue #2246).  |
+//! | `errors`            | Backward-compat re-export shim pointing at `error` (issue #2246).   |
+//! | `storage`           | `StorageKey` enum, `StorageKeyBuilder` helpers, key constants.       |
+//! | `group`             | `Group` struct, `GroupStatus`, `TokenConfig`, group lifecycle.       |
+//! | `contribution`      | `ContributionRecord`, `ContributionPage` data types.                 |
+//! | `payout`            | `PayoutRecord`, `PayoutOrder` data types (no execution logic).       |
+//! | `payout_executor`   | All payout execution logic: validation, transfer, cycle advance.     |
+//! | `events`            | `EventEmitter` and event-specific sub-modules (admin/group/etc.).    |
+//! | `auth`              | Shared authorization guards (`require_admin`, `require_creator`, …). |
+//! | `pool`              | `PoolInfo`, `PoolCalculator` for pool math.                          |
+//! | `repository`        | `GroupRepository` storage abstraction.                               |
+//! | `types`             | Core shared types (`ContractConfig`, `MemberProfile`, etc.).         |
+//! | `governance`        | Proposal/voting/execution sub-modules for on-chain governance.       |
+//! | `migration`/`migrations` | Data-shape migration helpers (not WASM upgrades).               |
 //! - Test modules (`*_tests`, `test_utils`, etc.) are gated with `#[cfg(test)]`
 //!   and do not appear in production builds.
 //!
@@ -46,12 +61,20 @@ pub mod cycle_advancement;
 pub mod deadline;
 pub mod error;
 pub mod errors;
+/// The events module lives in `events/mod.rs` (issue #2249).
+/// The `#[path]` attribute overrides the default resolution so the compiler
+/// uses the directory-based module instead of the conflicting `events.rs` stub.
+#[path = "events/mod.rs"]
 pub mod events;
 pub mod governance;
 pub mod group;
+/// Group operations facade (issue #2249): re-exports `Group`, `GroupStatus`,
+/// `TokenConfig`, `MAX_MEMBERS` and `GroupRepository` from one place.
+pub mod groups;
 pub mod helpers;
 pub mod migration;
 pub mod migrations;
+pub mod milestones;
 pub mod payout;
 pub mod payout_executor;
 pub mod penalty;
@@ -108,8 +131,11 @@ mod zk_integration_tests;
 pub use auth::{is_active_member, require_admin, require_creator, require_member};
 pub use contract::{StellarSaveContract, StellarSaveContractClient};
 pub use contribution::{ContributionPage, ContributionRecord};
-pub use error::{ContractResult, ErrorCategory, StellarSaveError};
-pub use errors::{ContractError, ErrorRecoveryStrategy};
+// All error types are now defined in `error` (issue #2246 — consolidated from
+// the previous `error.rs` shim + `errors.rs` definition split).
+pub use error::{
+    ContractError, ContractResult, ErrorCategory, ErrorRecoveryStrategy, StellarSaveError,
+};
 pub use events::EventEmitter;
 pub use events::*;
 pub use group::{Group, GroupStatus};

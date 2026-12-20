@@ -22,7 +22,7 @@ mod tests {
     };
 
     fn store_group_and_member(env: &Env, group_id: u64, creator: &Address, member: &Address) {
-        let mut g = Group::new(group_id, creator.clone(), 100, 604_800, 5, 2, 1000, 0);
+        let mut g = Group::new_legacy(group_id, creator.clone(), 100, 604_800, 5, 2, 1000, 0);
         g.status = GroupStatus::Active;
         g.member_count = 1;
         env.storage()
@@ -61,7 +61,7 @@ mod tests {
         env.mock_all_auths();
         let creator = Address::generate(&env);
         let non_member = Address::generate(&env);
-        let g = Group::new(1, creator.clone(), 1_000_000, 604_800, 5, 2, 1000, 0);
+        let g = Group::new_legacy(1, creator.clone(), 1_000_000, 604_800, 5, 2, 1000, 0);
         env.storage()
             .persistent()
             .set(&StorageKeyBuilder::group_data(1), &g);
@@ -82,7 +82,7 @@ mod tests {
         let creator = Address::generate(&env);
         let member = Address::generate(&env);
 
-        let mut g = Group::new(1, creator.clone(), 1_000_000, 604_800, 5, 2, 1000, 0);
+        let mut g = Group::new_legacy(1, creator.clone(), 1_000_000, 604_800, 5, 2, 1000, 0);
         g.status = GroupStatus::Completed;
         g.member_count = 1;
         env.storage()

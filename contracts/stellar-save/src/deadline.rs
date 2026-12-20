@@ -171,7 +171,7 @@ mod tests {
 
     fn setup_group(env: &Env, creator: &Address) -> u64 {
         let group_id = 1u64;
-        let group = Group::new(
+        let group = Group::new_legacy(
             group_id,
             creator.clone(),
             STROOPS_PER_XLM,        // 1 XLM in stroops

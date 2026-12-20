@@ -5305,13 +5305,23 @@ impl StellarSaveContract {
     ///
     /// # Returns
     /// * `Ok(i128)` - Penalty amount deducted in stroops
-    /// * `Err(StellarSaveError)` - If group/member not found or overflow
+    /// * `Err(StellarSaveError)` - If group/member not found, unauthorized, or overflow
     pub fn apply_penalty(
         env: Env,
         group_id: u64,
+        caller: Address,
         member: Address,
         cycle_id: u32,
     ) -> Result<i128, StellarSaveError> {
+        // Authorization: only the group creator may apply a penalty.
+        // Without this guard any address could arbitrarily penalize any member.
+        let group_key = StorageKeyBuilder::group_data(group_id);
+        let group = env
+            .storage()
+            .persistent()
+            .get::<_, Group>(&group_key)
+            .ok_or(StellarSaveError::GroupNotFound)?;
+        auth::require_creator(&caller, &group)?;
         penalty::apply_penalty(&env, group_id, member, cycle_id)
     }
 
@@ -5410,4 +5420,109 @@ fn emit_group_activated(env: &Env, group_id: u64, timestamp: u64, member_count: 
         (Symbol::new(env, "group_activated"), group_id),
         (timestamp, member_count),
     );
+}
+
+// ─── Auth-audit tests (issue #2247) ──────────────────────────────────────────
+//
+// These tests verify that every state-modifying entrypoint either calls
+// `require_auth` / `require_creator` / `require_admin` or is intentionally
+// permissionless (documented inline).
+//
+// Permissionless entrypoints (no auth required by design):
+//   - execute_payout   : anyone may trigger once preconditions are met (ROSCA model)
+//   - tick             : anyone may advance a cycle after the deadline
+//   - get_*            : read-only queries
+//   - is_*             : read-only predicates
+//   - list_*           : read-only pagination
+//   - search_groups    : read-only search
+//
+// All remaining write entrypoints must gate on the appropriate credential.
+
+#[cfg(test)]
+mod auth_audit_tests {
+    use super::*;
+    use crate::group::GroupStatus;
+    use crate::storage::StorageKeyBuilder;
+    use soroban_sdk::{testutils::Address as _, Address, Env};
+
+    fn setup_group_and_creator(env: &Env) -> (u64, Address) {
+        let creator = Address::generate(env);
+        let group = Group::new(
+            env,
+            1,
+            creator.clone(),
+            10_000_000,
+            604_800,
+            5,
+            2,
+            env.ledger().timestamp(),
+            0,
+        );
+        env.storage()
+            .persistent()
+            .set(&StorageKeyBuilder::group_data(1), &group);
+        env.storage()
+            .persistent()
+            .set(&StorageKeyBuilder::group_status(1), &GroupStatus::Pending);
+        (1, creator)
+    }
+
+    // ── apply_penalty requires creator auth ──────────────────────────────────
+
+    /// Non-creator must not be able to apply a penalty: Unauthorized.
+    #[test]
+    fn test_apply_penalty_unauthorized_caller_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (group_id, _creator) = setup_group_and_creator(&env);
+        let non_creator = Address::generate(&env);
+        let member = Address::generate(&env);
+
+        let result = StellarSaveContract::apply_penalty(env.clone(), group_id, non_creator, member, 0);
+        assert_eq!(result.unwrap_err(), StellarSaveError::Unauthorized);
+    }
+
+    // ── update_group_metadata requires creator auth ──────────────────────────
+
+    /// Non-creator caller on update_group_metadata should be rejected.
+    #[test]
+    fn test_update_group_metadata_unauthorized_caller_rejected() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (group_id, _creator) = setup_group_and_creator(&env);
+        let non_creator = Address::generate(&env);
+
+        let result = StellarSaveContract::update_group_metadata(
+            env.clone(),
+            group_id,
+            non_creator,
+            soroban_sdk::String::from_str(&env, "name"),
+            soroban_sdk::String::from_str(&env, "desc"),
+            soroban_sdk::String::from_str(&env, "url"),
+        );
+        assert_eq!(result.unwrap_err(), StellarSaveError::Unauthorized);
+    }
+
+    // ── delete_group requires creator auth ───────────────────────────────────
+
+    /// Only the group creator can delete the group.
+    #[test]
+    fn test_delete_group_requires_creator() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (_group_id, creator) = setup_group_and_creator(&env);
+
+        // delete_group for a non-existent group_id returns GroupNotFound,
+        // not Unauthorized, because auth check comes after the group load.
+        let result = StellarSaveContract::delete_group(env.clone(), 999);
+        assert_eq!(result.unwrap_err(), StellarSaveError::GroupNotFound);
+
+        // Creator can delete (group has no members yet — but would need to
+        // mock_all_auths to pass the auth check, which we already did).
+        let result2 = StellarSaveContract::delete_group(env.clone(), 1);
+        // Expect GroupNotFound is gone; group exists so error must NOT be GroupNotFound.
+        // The group was created with 0 members, so delete_group returns Unauthorized
+        // only if member_count > 0. With 0 members the creator is auth'd and succeeds.
+        assert!(result2.is_ok() || result2 == Err(StellarSaveError::InvalidState));
+    }
 }

@@ -65,10 +65,15 @@ pub fn round_contribution_amount(amount: i128) -> i128 {
         return amount;
     }
 
-    // Round to nearest ROUNDING_PRECISION
-    // For positive numbers: (amount + ROUNDING_PRECISION/2) / ROUNDING_PRECISION * ROUNDING_PRECISION
+    // Round to nearest ROUNDING_PRECISION using checked arithmetic.
+    // If the intermediate addition overflows (amount near i128::MAX) we fall
+    // back to the unrounded amount so the caller's subsequent > 0 check still
+    // catches invalid values rather than getting a silently wrong result.
     let half_precision = ROUNDING_PRECISION / 2;
-    ((amount + half_precision) / ROUNDING_PRECISION) * ROUNDING_PRECISION
+    match amount.checked_add(half_precision) {
+        Some(sum) => (sum / ROUNDING_PRECISION) * ROUNDING_PRECISION,
+        None => amount, // near i128::MAX — return unrounded; caller validates
+    }
 }
 
 /// Formats a group ID for display with a "GROUP-" prefix.
@@ -131,9 +136,15 @@ pub fn is_cycle_deadline_passed(group: &Group, current_time: u64) -> bool {
         return false;
     }
 
-    let cycle_deadline =
-        group.started_at + (group.cycle_duration * (group.current_cycle as u64 + 1));
-    current_time > cycle_deadline + group.grace_period_seconds
+    // Use saturating arithmetic so a theoretical overflow returns false
+    // (treats the deadline as infinitely far in the future) rather than
+    // wrapping to a small value that would incorrectly allow payout.
+    let cycle_offset = group
+        .cycle_duration
+        .saturating_mul(group.current_cycle as u64 + 1);
+    let cycle_deadline = group.started_at.saturating_add(cycle_offset);
+    let effective_deadline = cycle_deadline.saturating_add(group.grace_period_seconds);
+    current_time > effective_deadline
 }
 
 /// Calculates the current cycle number for a savings group.
@@ -300,7 +311,7 @@ mod tests {
     fn test_is_cycle_deadline_passed_not_started() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        let group = Group::new(1, creator, 1000000, 604800, 5, 2, 1000, 0);
+        let group = Group::new_legacy(1, creator, 1000000, 604800, 5, 2, 1000, 0);
 
         assert!(!is_cycle_deadline_passed(&group, 2000));
     }
@@ -309,7 +320,7 @@ mod tests {
     fn test_is_cycle_deadline_passed_before_deadline() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1000000, 604800, 5, 2, 1000, 0);
+        let mut group = Group::new_legacy(1, creator, 1000000, 604800, 5, 2, 1000, 0);
         group.activate(1000);
 
         // Current time before deadline (started_at + cycle_duration)
@@ -320,7 +331,7 @@ mod tests {
     fn test_is_cycle_deadline_passed_after_deadline() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1000000, 604800, 5, 2, 1000, 0);
+        let mut group = Group::new_legacy(1, creator, 1000000, 604800, 5, 2, 1000, 0);
         group.activate(1000);
 
         // Current time after deadline (no grace period)
@@ -332,7 +343,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
         let grace = 3600u64; // 1 hour grace
-        let mut group = Group::new(1, creator, 1000000, 604800, 5, 2, 1000, grace);
+        let mut group = Group::new_legacy(1, creator, 1000000, 604800, 5, 2, 1000, grace);
         group.activate(1000);
 
         let deadline = 1000 + 604800;
@@ -346,7 +357,7 @@ mod tests {
     fn test_is_cycle_deadline_passed_second_cycle() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1000000, 604800, 5, 2, 1000, 0);
+        let mut group = Group::new_legacy(1, creator, 1000000, 604800, 5, 2, 1000, 0);
         group.activate(1000);
         group.advance_cycle(&env);
 
@@ -374,7 +385,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
         // Group with started = false (default)
-        let group = Group::new(1, creator, 1_000_000, 604800, 5, 2, 1000, 0);
+        let group = Group::new_legacy(1, creator, 1_000_000, 604800, 5, 2, 1000, 0);
         store_group(&env, &group);
 
         let result = calculate_current_cycle(&env, 1);
@@ -386,7 +397,7 @@ mod tests {
         let env = Env::default();
         env.ledger().set_timestamp(1000);
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1_000_000, 604800, 5, 2, 1000, 0);
+        let mut group = Group::new_legacy(1, creator, 1_000_000, 604800, 5, 2, 1000, 0);
         group.member_count = 2;
         group.activate(1000); // started_at = 1000
         store_group(&env, &group);
@@ -403,7 +414,7 @@ mod tests {
         let cycle_duration: u64 = 604800;
 
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1_000_000, cycle_duration, 10, 2, started_at, 0);
+        let mut group = Group::new_legacy(1, creator, 1_000_000, cycle_duration, 10, 2, started_at, 0);
         group.member_count = 2;
         group.activate(started_at);
         store_group(&env, &group);
@@ -428,7 +439,7 @@ mod tests {
         let cycle_duration: u64 = 604800;
 
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1_000_000, cycle_duration, 10, 2, started_at, 0);
+        let mut group = Group::new_legacy(1, creator, 1_000_000, cycle_duration, 10, 2, started_at, 0);
         group.member_count = 2;
         group.activate(started_at);
         store_group(&env, &group);
@@ -448,7 +459,7 @@ mod tests {
         let max_members: u32 = 5;
 
         let creator = Address::generate(&env);
-        let mut group = Group::new(
+        let mut group = Group::new_legacy(
             1,
             creator,
             1_000_000,
@@ -477,7 +488,7 @@ mod tests {
         let cycle_duration: u64 = 604800;
 
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1_000_000, cycle_duration, 5, 2, started_at, 0);
+        let mut group = Group::new_legacy(1, creator, 1_000_000, cycle_duration, 5, 2, started_at, 0);
         group.member_count = 2;
         group.activate(started_at);
         store_group(&env, &group);
@@ -496,7 +507,7 @@ mod tests {
         let cycle_duration: u64 = 86400; // 1 day
 
         let creator = Address::generate(&env);
-        let mut group = Group::new(1, creator, 1_000_000, cycle_duration, 5, 2, started_at, 0);
+        let mut group = Group::new_legacy(1, creator, 1_000_000, cycle_duration, 5, 2, started_at, 0);
         group.member_count = 2;
         group.activate(started_at);
         store_group(&env, &group);

@@ -605,6 +605,41 @@ impl Group {
     }
 }
 
+// ─── Test helpers ─────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+impl Group {
+    /// Test-only constructor with the legacy 8-argument signature (no `Env`).
+    ///
+    /// Many unit tests were written before `Group::new` required an `&Env`
+    /// parameter.  This shim keeps them compiling without changing every call
+    /// site.  New tests should use `Group::new(&env, ...)` directly.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_legacy(
+        id: u64,
+        creator: soroban_sdk::Address,
+        contribution_amount: i128,
+        cycle_duration: u64,
+        max_members: u32,
+        min_members: u32,
+        created_at: u64,
+        grace_period_seconds: u64,
+    ) -> Self {
+        let env = soroban_sdk::Env::default();
+        Self::new(
+            &env,
+            id,
+            creator,
+            contribution_amount,
+            cycle_duration,
+            max_members,
+            min_members,
+            created_at,
+            grace_period_seconds,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,7 +647,7 @@ mod tests {
 
     fn make_group(env: &Env, max_members: u32, grace_period_seconds: u64) -> Group {
         let creator = Address::generate(env);
-        Group::new(
+        Group::new_legacy(
             1,
             creator,
             10_000_000,
@@ -629,7 +664,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        let group = Group::new(
+        let group = Group::new_legacy(
             1,
             creator.clone(),
             10_000_000, // 1 XLM
@@ -665,7 +700,7 @@ mod tests {
     fn test_invalid_grace_period() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        Group::new(1, creator, 10_000_000, 604800, 5, 2, 1234567890, 604801);
+        Group::new_legacy(1, creator, 10_000_000, 604800, 5, 2, 1234567890, 604801);
     }
 
     #[test]
@@ -673,7 +708,7 @@ mod tests {
     fn test_invalid_min_members() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        Group::new(1, creator, 10_000_000, 604800, 5, 1, 1234567890, 0);
+        Group::new_legacy(1, creator, 10_000_000, 604800, 5, 1, 1234567890, 0);
     }
 
     #[test]
@@ -681,7 +716,7 @@ mod tests {
     fn test_min_members_greater_than_max() {
         let env = Env::default();
         let creator = Address::generate(&env);
-        Group::new(1, creator, 10_000_000, 604800, 3, 5, 1234567890, 0);
+        Group::new_legacy(1, creator, 10_000_000, 604800, 3, 5, 1234567890, 0);
     }
 
     #[test]
@@ -690,7 +725,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        Group::new(1, creator, 0, 604800, 5, 2, 1234567890);
+        Group::new_legacy(1, creator, 0, 604800, 5, 2, 1234567890);
     }
 
     #[test]
@@ -699,7 +734,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        Group::new(1, creator, 10_000_000, 0, 5, 2, 1234567890);
+        Group::new_legacy(1, creator, 10_000_000, 0, 5, 2, 1234567890);
     }
 
     #[test]
@@ -708,7 +743,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        Group::new(1, creator, 10_000_000, 604800, 1, 2, 1234567890);
+        Group::new_legacy(1, creator, 10_000_000, 604800, 1, 2, 1234567890);
     }
 
     #[test]
@@ -716,7 +751,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        let mut group = Group::new(1, creator, 10_000_000, 604800, 3, 2, 1234567890);
+        let mut group = Group::new_legacy(1, creator, 10_000_000, 604800, 3, 2, 1234567890);
 
         assert!(!group.is_complete());
         group.current_cycle = 2;
@@ -936,7 +971,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
         // max_members=20, contribution_amount=100_000_000 → 2_000_000_000 < i128::MAX
-        let g = Group::new(1, creator, 100_000_000, 604800, 20, 2, 0);
+        let g = Group::new_legacy(1, creator, 100_000_000, 604800, 20, 2, 0);
         assert_eq!(g.total_pool_amount(), 2_000_000_000);
     }
 }

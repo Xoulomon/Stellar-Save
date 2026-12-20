@@ -173,7 +173,7 @@ mod tests {
 
     fn make_group(env: &Env, max_members: u32, cycle_duration: u64, started_at: u64) -> Group {
         let creator = Address::generate(env);
-        let mut g = Group::new(
+        let mut g = Group::new_legacy(
             1,
             creator,
             STROOPS_PER_XLM,

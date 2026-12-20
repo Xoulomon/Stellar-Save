@@ -144,7 +144,7 @@ mod tests {
     use soroban_sdk::{testutils::Address as _, Address, Env};
 
     fn setup_group(env: &Env, group_id: u64, creator: &Address) {
-        let group = Group::new(
+        let group = Group::new_legacy(
             group_id,
             creator.clone(),
             10_000_000,

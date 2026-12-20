@@ -248,7 +248,7 @@ mod tests {
 
         // Simulate v1 contract with existing groups
         let group_id = 1u64;
-        let group = Group::new(group_id, creator, 100_000_000, 604800, 5, 2, 1234567890);
+        let group = Group::new_legacy(group_id, creator, 100_000_000, 604800, 5, 2, 1234567890);
 
         // Store group in v1 format (without balance tracking)
         let group_key = StorageKeyBuilder::group_data(group_id);

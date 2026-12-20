@@ -300,7 +300,7 @@ mod tests {
         created_at: u64,
     ) {
         let creator = Address::generate(env);
-        let mut g = Group::new(
+        let mut g = Group::new_legacy(
             id,
             creator,
             contribution_amount,

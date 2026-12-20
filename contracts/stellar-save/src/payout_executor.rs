@@ -44,46 +44,6 @@ use soroban_sdk::{Address, Env};
 
 // ─── Read-only view ───────────────────────────────────────────────────────────
 
-/// Returns the address of the next scheduled payout recipient without executing
-/// the payout.
-///
-/// The recipient is derived from the group's `current_cycle` and the payout
-/// position reverse-index stored at join/assign time.  This is an O(1)
-/// read-only view function intended for off-chain indexers and UIs.
-///
-/// # Arguments
-/// * `env`      - Soroban environment
-/// * `group_id` - ID of the group to query
-///
-/// # Returns
-/// * `Ok(Address)` - Address of the member scheduled to receive the next payout
-/// * `Err(StellarSaveError::GroupNotFound)` - Group does not exist
-/// * `Err(StellarSaveError::InvalidState)`  - Group is not Active or no
-///   recipient found for the current cycle
-pub fn get_next_recipient(env: &Env, group_id: u64) -> Result<Address, StellarSaveError> {
-    use crate::group::GroupStatus;
-
-    let group_key = StorageKeyBuilder::group_data(group_id);
-    let group: crate::group::Group = env
-        .storage()
-        .persistent()
-        .get(&group_key)
-        .ok_or(StellarSaveError::GroupNotFound)?;
-
-    if group.status != GroupStatus::Active {
-        return Err(StellarSaveError::InvalidState);
-    }
-
-    // O(1) lookup: position → Address via the reverse index written at
-    // join_group / assign_payout_positions time.
-    let pos_idx_key =
-        StorageKeyBuilder::group_payout_position_index(group_id, group.current_cycle);
-    env.storage()
-        .persistent()
-        .get::<_, Address>(&pos_idx_key)
-        .ok_or(StellarSaveError::InvalidState)
-}
-
 /// Returns the address of the next scheduled payout recipient without executing the payout.
 ///
 /// The recipient is derived from the group's `current_cycle` and the payout position
@@ -685,6 +645,7 @@ fn emit_payout_event(
     env.events().publish(
         ("contribution_receipt",),
         crate::events::ContributionEvent {
+            schema_version: 1,
             group_id,
             member: recipient,
             amount,
@@ -1623,7 +1584,7 @@ mod tests {
         let env = Env::default();
         let creator = Address::generate(&env);
 
-        let mut group = Group::new(
+        let mut group = Group::new_legacy(
             42, // Specific group ID
             creator,
             10_000_000i128,
