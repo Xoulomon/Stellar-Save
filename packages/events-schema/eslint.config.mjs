@@ -1,4 +1,4 @@
-import base from '../../eslint.config.base.js';
+import base, { nodeGlobals } from '../../eslint.config.base.js';
 
 /** @type {import('typescript-eslint').ConfigArray} */
 export default [
@@ -8,15 +8,11 @@ export default [
     files: ['*.js'],
     languageOptions: {
       sourceType: 'commonjs',
-      globals: {
-        require: 'readonly',
-        module: 'writable',
-        __dirname: 'readonly',
-        process: 'readonly',
-      },
+      globals: nodeGlobals,
     },
     rules: {
       '@typescript-eslint/no-require-imports': 'off',
+      'no-console': 'off',
     },
   },
   {
