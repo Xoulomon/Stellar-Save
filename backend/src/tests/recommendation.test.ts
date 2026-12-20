@@ -1,6 +1,7 @@
+import { createFakeClock } from '../../../tests/factories/clock';
 import { RecommendationEngine } from '../recommendation';
 
-import type { Group, UserInteraction} from '../models';
+import type { Group, UserInteraction } from '../models';
 
 async function runTests() {
   console.log('🧪 Running Recommendation Engine Tests...');
@@ -28,10 +29,11 @@ async function runTests() {
     },
   ];
 
+  const clock = createFakeClock('2026-01-15T12:00:00.000Z');
   const mockInteractions: UserInteraction[] = [
-    { userId: 'user1', groupId: '1', interactionType: 'join', timestamp: Date.now() },
-    { userId: 'user2', groupId: '1', interactionType: 'join', timestamp: Date.now() },
-    { userId: 'user2', groupId: '2', interactionType: 'join', timestamp: Date.now() },
+    { userId: 'user1', groupId: '1', interactionType: 'join', timestamp: clock.timestamp() },
+    { userId: 'user2', groupId: '1', interactionType: 'join', timestamp: clock.advanceSeconds(10) },
+    { userId: 'user2', groupId: '2', interactionType: 'join', timestamp: clock.advanceSeconds(10) },
   ];
 
   const engine = new RecommendationEngine(mockGroups, mockInteractions);
