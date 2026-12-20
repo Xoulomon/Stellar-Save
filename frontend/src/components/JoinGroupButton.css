@@ -1,0 +1,39 @@
+/**
+ * JoinGroupButton styles — Issue #2202
+ *
+ * All values driven by design tokens; no inline styles.
+ */
+
+.join-group-btn__tx-link {
+  font-size: 0.6875rem; /* 11px */
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.join-group-btn__tx-link:hover {
+  text-decoration: underline;
+}
+
+.join-group-btn__confirm-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.join-group-btn__error {
+  color: var(--color-error);
+  font-size: 0.75rem;
+}
+
+.join-group-btn__dismiss {
+  font-size: 0.6875rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  padding: 0;
+  text-decoration: underline;
+}
