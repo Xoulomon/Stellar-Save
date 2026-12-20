@@ -6,8 +6,9 @@
  * pull-to-refresh invalidation.
  */
 
-import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+
 import { listGroups, type Group } from '../services/contractService';
 
 const GROUPS_QUERY_KEY = ['groups', 'list'] as const;
@@ -23,7 +24,11 @@ export interface UseGroupsReturn {
 export function useGroups(): UseGroupsReturn {
   const queryClient = useQueryClient();
 
-  const { data = [], isLoading, error } = useQuery<Group[], Error>({
+  const {
+    data = [],
+    isLoading,
+    error,
+  } = useQuery<Group[], Error>({
     queryKey: GROUPS_QUERY_KEY,
     queryFn: listGroups,
     staleTime: STALE_TIME_MS,

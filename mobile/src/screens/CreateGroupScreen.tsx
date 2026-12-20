@@ -12,6 +12,8 @@
  * so biometric/PIN confirmation is required for every create-group action.
  */
 
+import { useNavigation } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -25,13 +27,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
-import { useQueryClient } from '@tanstack/react-query';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import { createGroup, ContractError } from '../services/contractService';
 import { useAuthGate } from '../auth/AuthGate';
+import { createGroup, ContractError } from '../services/contractService';
+
 import type { RootStackParamList } from '../navigation';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -192,8 +193,8 @@ export function CreateGroupScreen() {
         err instanceof ContractError
           ? err.userMessage
           : err instanceof Error
-          ? err.message
-          : 'An unexpected error occurred.';
+            ? err.message
+            : 'An unexpected error occurred.';
       Alert.alert('Error', msg);
     } finally {
       setSubmitting(false);
@@ -205,7 +206,12 @@ export function CreateGroupScreen() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView testID="create-group-screen" style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        testID="create-group-screen"
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.subtitle}>
           Set the terms for your savings group. These cannot be changed after creation.
         </Text>

@@ -5,20 +5,14 @@
  * Tapping a group navigates to JoinGroup flow.
  */
 
-import {
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  RefreshControl,
-} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View, RefreshControl } from 'react-native';
 
 import { useGroups } from '../hooks/useGroups';
-import type { Group } from '../services/contractService';
+
 import type { RootStackParamList } from '../navigation';
+import type { Group } from '../services/contractService';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -74,7 +68,9 @@ function GroupCard({ group, onPress }: { group: Group; onPress: () => void }) {
         </View>
         <View style={styles.stat}>
           <Text style={styles.statLabel}>Members</Text>
-          <Text style={styles.statValue}>{group.memberCount}/{group.maxMembers}</Text>
+          <Text style={styles.statValue}>
+            {group.memberCount}/{group.maxMembers}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -108,28 +104,17 @@ export function GroupListScreen() {
       style={styles.list}
       data={groups}
       keyExtractor={(g) => g.id}
-      renderItem={({ item }) => (
-        <GroupCard group={item} onPress={() => handleJoin(item)} />
-      )}
+      renderItem={({ item }) => <GroupCard group={item} onPress={() => handleJoin(item)} />}
       refreshControl={
-        <RefreshControl
-          refreshing={isLoading}
-          onRefresh={refresh}
-          tintColor="#6366f1"
-        />
+        <RefreshControl refreshing={isLoading} onRefresh={refresh} tintColor="#6366f1" />
       }
       contentContainerStyle={groups.length === 0 ? styles.emptyContainer : styles.listContent}
       ListEmptyComponent={
         !isLoading ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>No groups found</Text>
-            <Text style={styles.emptySubtitle}>
-              Pull down to refresh or create a new group.
-            </Text>
-            <TouchableOpacity
-              style={styles.createBtn}
-              onPress={() => nav.navigate('CreateGroup')}
-            >
+            <Text style={styles.emptySubtitle}>Pull down to refresh or create a new group.</Text>
+            <TouchableOpacity style={styles.createBtn} onPress={() => nav.navigate('CreateGroup')}>
               <Text style={styles.createBtnText}>Create Group</Text>
             </TouchableOpacity>
           </View>
@@ -171,11 +156,29 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 15, fontWeight: '600', color: '#e5e7eb', marginTop: 4 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0f1117' },
   errorText: { color: '#ef4444', fontSize: 15, textAlign: 'center', marginHorizontal: 24 },
-  retryBtn: { marginTop: 16, paddingHorizontal: 24, paddingVertical: 10, backgroundColor: '#1e2130', borderRadius: 8 },
+  retryBtn: {
+    marginTop: 16,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    backgroundColor: '#1e2130',
+    borderRadius: 8,
+  },
   retryText: { color: '#6366f1', fontWeight: '600' },
   emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 },
   emptyTitle: { fontSize: 18, fontWeight: '600', color: '#9ca3af' },
-  emptySubtitle: { fontSize: 14, color: '#6b7280', marginTop: 6, textAlign: 'center', marginHorizontal: 32 },
-  createBtn: { marginTop: 24, backgroundColor: '#6366f1', borderRadius: 10, paddingHorizontal: 28, paddingVertical: 12 },
+  emptySubtitle: {
+    fontSize: 14,
+    color: '#6b7280',
+    marginTop: 6,
+    textAlign: 'center',
+    marginHorizontal: 32,
+  },
+  createBtn: {
+    marginTop: 24,
+    backgroundColor: '#6366f1',
+    borderRadius: 10,
+    paddingHorizontal: 28,
+    paddingVertical: 12,
+  },
   createBtnText: { color: '#ffffff', fontWeight: '600', fontSize: 15 },
 });
