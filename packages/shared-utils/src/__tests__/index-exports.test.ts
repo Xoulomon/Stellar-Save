@@ -1,18 +1,23 @@
 /**
  * index-exports.test.ts
  *
- * Verifies that all formatting symbols are reachable through the package's
- * public index so consumers that import from '@stellar-save/shared-utils'
- * (rather than the internal path) get the full surface.
+ * Verifies that all formatting and retry symbols and types are reachable
+ * through the package's public index so consumers that import from
+ * '@stellar-save/shared-utils' get the full surface.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
 import {
-  withRetry,
+  formatAddress,
   formatAmount,
   formatDate,
-  formatDateRelative,
   formatDateAbsolute,
-  formatAddress,
+  formatDateRelative,
+  withRetry,
+  type FormatAddressOptions,
+  type FormatAmountOptions,
+  type FormatDateOptions,
+  type RetryOptions,
 } from '../index';
 
 describe('@stellar-save/shared-utils public index', () => {
@@ -57,5 +62,28 @@ describe('@stellar-save/shared-utils public index', () => {
   it('formatDateAbsolute formats a known date through the index', () => {
     const result = formatDateAbsolute(new Date('2024-01-15T15:45:00Z'));
     expect(result).toMatch(/Jan 15, 2024/);
+  });
+
+  it('exposes accurate TypeScript signatures for all public exports', () => {
+    expectTypeOf(formatAmount).parameters.toEqualTypeOf<
+      [amount: number | string, options?: FormatAmountOptions]
+    >();
+    expectTypeOf(formatAmount).returns.toEqualTypeOf<string>();
+
+    expectTypeOf(formatDate).parameters.toEqualTypeOf<
+      [input: string | number | Date, options?: FormatDateOptions]
+    >();
+    expectTypeOf(formatDate).returns.toEqualTypeOf<string>();
+
+    expectTypeOf(formatDateRelative).returns.toEqualTypeOf<string>();
+    expectTypeOf(formatDateAbsolute).returns.toEqualTypeOf<string>();
+
+    expectTypeOf(formatAddress).parameters.toEqualTypeOf<
+      [address: string, options?: FormatAddressOptions]
+    >();
+    expectTypeOf(formatAddress).returns.toEqualTypeOf<string>();
+
+    expectTypeOf<RetryOptions['attempts']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf(withRetry<string>).returns.toEqualTypeOf<Promise<string>>();
   });
 });

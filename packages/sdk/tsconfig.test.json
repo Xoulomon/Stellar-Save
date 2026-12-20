@@ -1,6 +1,13 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "composite": false,
+    "rootDir": "..",
+    "baseUrl": ".",
+    "paths": {
+      "@stellar-save/shared-utils": ["../shared-utils/src/index.ts"],
+      "@stellar-save/types": ["../types/src/index.ts"]
+    },
     "types": ["vitest/globals", "node"],
     "noEmit": true
   },
