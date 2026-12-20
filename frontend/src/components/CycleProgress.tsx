@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import { Badge } from './Badge';
 import { calculateCycleProgressFromDeadline, type CycleProgressResult } from '../utils';
+import { formatProgress } from '../utils/formatters';
 import './CycleProgress.css';
 
 export interface CycleProgressProps {
@@ -72,7 +73,7 @@ export function CycleProgress({
         <div className="progress-item">
           <div className="progress-header">
             <span>Contribution Progress</span>
-            <span className="progress-percentage">{contributionProgress.toFixed(0)}%</span>
+            <span className="progress-percentage">{formatProgress(contributionProgress, 0)}</span>
           </div>
           <div
             className="progress-bar"
@@ -93,7 +94,7 @@ export function CycleProgress({
         <div className="progress-item">
           <div className="progress-header">
             <span>Amount Progress</span>
-            <span className="progress-percentage">{amountProgress.toFixed(0)}%</span>
+            <span className="progress-percentage">{formatProgress(amountProgress, 0)}</span>
           </div>
           <div
             className="progress-bar"

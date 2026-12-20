@@ -1,6 +1,8 @@
 import { AccessTime, PersonAdd, TrendingUp, CreditCard } from '@mui/icons-material';
 import { formatAddress } from '@shared-utils/formatting';
 import { useMemo, type KeyboardEvent } from 'react';
+
+import { formatRelativeTime, formatUsd } from '../utils/formatters';
 import './GroupTimeline.css';
 
 export type TimelineEventType = 'contribution' | 'payout' | 'member_join';
@@ -42,36 +44,11 @@ export function GroupTimeline({
     return [...events].sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
   }, [events]);
 
-  // Format date and time
-  const formatDateTime = (date: Date) => {
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / (1000 * 60));
-    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  // Format date and time — delegates to centralized formatters (issue #2205)
+  const formatDateTime = (date: Date) => formatRelativeTime(date);
 
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(date);
-  };
-
-  // Format currency
-  const formatAmount = (amount: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
-  };
+  // Format currency — delegates to centralized formatters (issue #2205)
+  const formatAmount = (amount: number) => formatUsd(amount);
 
   // Shorten wallet address
   const shortenAddress = (address: string) => {

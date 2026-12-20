@@ -1,4 +1,5 @@
 import { formatAmount, formatDate } from '../../utils/format';
+import { formatProgress } from '../../utils/formatters';
 import { Badge } from '../Badge';
 import { GroupMetrics } from '../GroupMetrics';
 
@@ -74,7 +75,7 @@ export function OverviewPanel({ group, contributions, cycles }: OverviewPanelPro
           />
         </div>
         <span className="group-details-progress-percentage">
-          {progressPercentage.toFixed(1)}% Complete
+          {formatProgress(progressPercentage)} Complete
         </span>
       </div>
 

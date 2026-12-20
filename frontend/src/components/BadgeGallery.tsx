@@ -142,7 +142,7 @@ export function BadgeGallery({
   return (
     <section className="badge-gallery" aria-labelledby="badge-gallery-heading">
       <div className="badge-gallery__header">
-        <h3 id="badge-gallery-heading" style={{ margin: 0, fontSize: '0.9rem', fontWeight: 700 }}>
+        <h3 id="badge-gallery-heading" className="badge-gallery__heading">
           {title}
         </h3>
         {!isLoading && !error && badges.length > 0 && (
@@ -155,7 +155,7 @@ export function BadgeGallery({
       {isLoading && <BadgeSkeletons count={6} />}
 
       {!isLoading && error && (
-        <p role="alert" style={{ color: 'var(--color-danger)', fontSize: '0.85rem', margin: 0 }}>
+        <p role="alert" className="badge-gallery__error">
           {error}
         </p>
       )}
