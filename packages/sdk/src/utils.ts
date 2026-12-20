@@ -14,6 +14,8 @@
 
 // ── Re-exports from shared-utils (single source of truth) ────────────────────
 
+import { formatAmount, type FormatAmountOptions } from '@stellar-save/shared-utils';
+
 export {
   formatAmount,
   type FormatAmountOptions,
@@ -25,18 +27,13 @@ export {
 
 // ── Stellar-specific: stroops conversion ──────────────────────────────────────
 
-import { formatAmount } from '@stellar-save/shared-utils';
-
 /**
  * Convert stroops (1e-7 XLM) to XLM and format for display.
  *
  * @example
  * formatStroops(10000000n) // "1 XLM"
  */
-export function formatStroops(
-  stroops: bigint | number,
-  options: import('@stellar-save/shared-utils').FormatAmountOptions = {},
-): string {
+export function formatStroops(stroops: bigint | number, options: FormatAmountOptions = {}): string {
   const xlm = Number(stroops) / 1e7;
   return formatAmount(xlm, { decimals: 2, ...options });
 }

@@ -5,10 +5,11 @@
  * Mirrors the frontend useBalance pattern with auto-refresh support.
  */
 
+import { Keypair } from '@stellar/stellar-sdk';
 import { useCallback, useEffect, useRef, useState } from 'react';
+
 import { getXlmBalance } from '../services/contractService';
 import { loadSecretKey } from '../wallet/secureStore';
-import { Keypair } from '@stellar/stellar-sdk';
 
 const DEFAULT_REFRESH_MS = 30_000;
 

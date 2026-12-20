@@ -2,8 +2,8 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AuthGate } from './src/auth/AuthGate';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
-import { RootNavigator } from './src/navigation';
 import { initSentry } from './src/lib/sentry';
+import { RootNavigator } from './src/navigation';
 
 void initSentry();
 

@@ -1,17 +1,30 @@
 /**
- * Structural tests for @stellar-save/types.
+ * Structural and type-level tests for @stellar-save/types.
  *
  * Because this package contains only TypeScript types (no runtime values),
  * the tests verify that:
  *  1. Every exported name is importable (the module resolves).
- *  2. The runtime-visible shape of the exports is exactly `undefined`
- *     (types are erased at compile time — nothing should ship as a value).
- *  3. Nominal discriminated-union narrowing works as expected so consumers
- *     can rely on the unions in switch statements.
+ *  2. The runtime-visible shape of the exports is empty
+ *     (types are erased at compile time — nothing ships as a value).
+ *  3. Discriminated unions, domain entities, and API envelopes preserve
+ *     their exact compile-time contracts.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+
 import * as Types from './index';
+
+import type {
+  ApiError,
+  ApiResponse,
+  GroupStatus,
+  MemberStatus,
+  PaginatedResponse,
+  PaginationMeta,
+  PayoutStatus,
+  Transaction,
+  TransactionType,
+} from './index';
 
 // ── Module shape ──────────────────────────────────────────────────────────────
 
@@ -24,45 +37,33 @@ describe('@stellar-save/types module', () => {
 });
 
 // ── Compile-time structural checks (type-level tests) ────────────────────────
-// These use `satisfies` / assignability assertions that the TS compiler checks.
-// If a type changes incompatibly the file will fail to compile, which vitest
-// surfaces as a type-check error when run with `--typecheck`.
-
-import type {
-  GroupStatus,
-  MemberStatus,
-  PayoutStatus,
-  TransactionType,
-  Transaction,
-  PaginationMeta,
-  ApiError,
-  ApiResponse,
-  PaginatedResponse,
-} from './index';
 
 describe('GroupStatus', () => {
-  it('accepts all valid literals', () => {
+  it('accepts all valid literals and enforces exact union members', () => {
     const statuses: GroupStatus[] = ['active', 'completed', 'pending'];
     expect(statuses).toHaveLength(3);
+    expectTypeOf<GroupStatus>().toEqualTypeOf<'active' | 'completed' | 'pending'>();
   });
 });
 
 describe('MemberStatus', () => {
-  it('accepts all valid literals', () => {
+  it('accepts all valid literals and enforces exact union members', () => {
     const statuses: MemberStatus[] = ['active', 'inactive', 'pending', 'removed'];
     expect(statuses).toHaveLength(4);
+    expectTypeOf<MemberStatus>().toEqualTypeOf<'active' | 'inactive' | 'pending' | 'removed'>();
   });
 });
 
 describe('PayoutStatus', () => {
-  it('accepts all valid literals', () => {
+  it('accepts all valid literals and enforces exact union members', () => {
     const statuses: PayoutStatus[] = ['completed', 'next', 'upcoming'];
     expect(statuses).toHaveLength(3);
+    expectTypeOf<PayoutStatus>().toEqualTypeOf<'completed' | 'next' | 'upcoming'>();
   });
 });
 
 describe('TransactionType', () => {
-  it('accepts all valid literals', () => {
+  it('accepts all valid literals and enforces exact union members', () => {
     const types: TransactionType[] = [
       'payment',
       'swap',
@@ -72,6 +73,9 @@ describe('TransactionType', () => {
       'other',
     ];
     expect(types).toHaveLength(6);
+    expectTypeOf<TransactionType>().toEqualTypeOf<
+      'payment' | 'swap' | 'deposit' | 'withdraw' | 'claimable' | 'other'
+    >();
   });
 });
 
@@ -90,6 +94,9 @@ describe('Transaction', () => {
     };
     expect(tx.id).toBe('tx-1');
     expect(tx.assetIssuer).toBeUndefined();
+    expectTypeOf(tx.status).toEqualTypeOf<'success' | 'failed' | 'pending'>();
+    expectTypeOf(tx.to).toEqualTypeOf<string | undefined>();
+    expectTypeOf(tx.memo).toEqualTypeOf<string | undefined>();
   });
 
   it('accepts optional fields', () => {
@@ -123,6 +130,8 @@ describe('PaginationMeta', () => {
       hasPrevPage: false,
     };
     expect(meta.totalPages).toBe(5);
+    expectTypeOf<PaginationMeta['hasNextPage']>().toEqualTypeOf<boolean>();
+    expectTypeOf<PaginationMeta['totalItems']>().toEqualTypeOf<number>();
   });
 });
 
@@ -130,6 +139,7 @@ describe('ApiError', () => {
   it('accepts a minimal error without field errors', () => {
     const err: ApiError = { code: 'NOT_FOUND', message: 'Resource not found' };
     expect(err.errors).toBeUndefined();
+    expectTypeOf<ApiError['errors']>().toEqualTypeOf<Record<string, string[]> | undefined>();
   });
 
   it('accepts field-level validation errors', () => {
@@ -149,6 +159,8 @@ describe('ApiResponse', () => {
       timestamp: '2024-01-15T00:00:00Z',
     };
     expect(resp.data.id).toBe('abc');
+    expectTypeOf(resp.data).toEqualTypeOf<{ id: string }>();
+    expectTypeOf(resp.timestamp).toEqualTypeOf<string>();
   });
 });
 
@@ -168,5 +180,7 @@ describe('PaginatedResponse', () => {
     };
     expect(resp.data).toHaveLength(2);
     expect(resp.meta.hasNextPage).toBe(false);
+    expectTypeOf(resp.data).toEqualTypeOf<{ id: string }[]>();
+    expectTypeOf(resp.meta).toEqualTypeOf<PaginationMeta>();
   });
 });

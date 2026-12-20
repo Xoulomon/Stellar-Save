@@ -13,6 +13,12 @@
  *   beforeEach(resetFactorySequences);
  */
 
+import { createFakeClock, DEFAULT_CLOCK_EPOCH } from './clock';
+import { createSeededRng, DEFAULT_RNG_SEED } from './rng';
+
+import type { FakeClock } from './clock';
+import type { SeededRng } from './rng';
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type UserRole = 'admin' | 'member' | 'guest';
@@ -90,7 +96,7 @@ export function createUser(overrides: Partial<TestUser> = {}): TestUser {
  */
 export function createUserInGroups(
   groupIds: string[],
-  overrides: Partial<TestUser> = {},
+  overrides: Partial<TestUser> = {}
 ): TestUser {
   return createUser({ groupIds: [...groupIds], ...overrides });
 }
@@ -129,7 +135,7 @@ export function createGroup(overrides: Partial<TestGroup> = {}): TestGroup {
  */
 export function createGroupWithMembers(
   memberIds: string[],
-  overrides: Partial<TestGroup> = {},
+  overrides: Partial<TestGroup> = {}
 ): TestGroup {
   return createGroup({ memberIds: [...memberIds], ...overrides });
 }
@@ -169,10 +175,10 @@ export function createContributionsForCycle(
   groupId: string,
   cycleNumber: number,
   memberIds: string[],
-  overrides: Partial<TestContribution> = {},
+  overrides: Partial<TestContribution> = {}
 ): TestContribution[] {
   return memberIds.map((userId) =>
-    createContribution({ userId, groupId, cycleNumber, ...overrides }),
+    createContribution({ userId, groupId, cycleNumber, ...overrides })
   );
 }
 
@@ -180,7 +186,64 @@ export function createContributionsForCycle(
  * Build a missed contribution (status: 'missed').
  */
 export function createMissedContribution(
-  overrides: Partial<TestContribution> = {},
+  overrides: Partial<TestContribution> = {}
 ): TestContribution {
   return createContribution({ status: 'missed', ...overrides });
+}
+
+// ── Deterministic clock & seeded RNG helpers (#2291) ─────────────────────────
+
+export {
+  DEFAULT_CLOCK_EPOCH,
+  advanceTime,
+  advanceTimeTo,
+  createDeterministicClock,
+  createFakeClock,
+  getMockTime,
+  getMockTimestamp,
+  resetMockTime,
+  setMockTime,
+  withFakeClock,
+  withMockTime,
+} from './clock';
+export type { FakeClock, MockClock } from './clock';
+
+export {
+  DEFAULT_RNG_SEED,
+  createSeededRng,
+  hashSeed,
+  installSeededMathRandom,
+  withSeededMathRandom,
+} from './rng';
+export type { SeededRng } from './rng';
+
+export interface DeterministicFactoryContext {
+  readonly clock: FakeClock;
+  readonly rng: SeededRng;
+  reset(): void;
+}
+
+/**
+ * Creates a combined deterministic test context bundling a `FakeClock`,
+ * a `SeededRng`, and factory sequence resets.
+ */
+export function createDeterministicContext(
+  options: {
+    seed?: number | string;
+    now?: string | number | Date;
+  } = {}
+): DeterministicFactoryContext {
+  const initialNow = options.now ?? DEFAULT_CLOCK_EPOCH;
+  const clock = createFakeClock(initialNow);
+  const rng = createSeededRng(options.seed ?? DEFAULT_RNG_SEED);
+
+  return {
+    clock,
+    rng,
+    reset() {
+      resetFactorySequences();
+      rng.reset();
+      clock.setTime(initialNow);
+    },
+  };
 }

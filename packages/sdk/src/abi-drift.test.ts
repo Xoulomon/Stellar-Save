@@ -3,9 +3,11 @@
  * Asserts that SDK contract function definitions match the canonical contract ABI/spec.
  */
 
-import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
+
+import { describe, expect, it } from 'vitest';
+
 import { CONTRACT_FUNCTIONS } from './contract';
 
 describe('SDK ABI Drift Test', () => {

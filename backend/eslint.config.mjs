@@ -1,7 +1,6 @@
-import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-import base from '../eslint.config.base.js';
+import base, { nodeGlobals } from '../eslint.config.base.js';
 
 export default tseslint.config(
   ...base,
@@ -10,19 +9,31 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'commonjs',
-      globals: globals.node,
+      globals: nodeGlobals,
     },
   },
   {
-    // Test mocks often use mock implementations and stubs
-    files: [
-      '**/*.test.{ts,tsx,js,mjs,cjs}',
-      '**/*.spec.{ts,tsx,js,mjs,cjs}',
-      '**/test/**',
-      '**/tests/**',
-    ],
+    // Production code under src/ must not import test fixtures.
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/tests/**'],
     rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/fixtures/**',
+                '**/tests/fixtures/**',
+                '../tests/fixtures/*',
+                '../../tests/fixtures/*',
+              ],
+              message:
+                'Production code under src/ must not import test fixtures. Use real data paths or inject a repository instead.',
+            },
+          ],
+        },
+      ],
     },
   },
   {

@@ -1,10 +1,12 @@
 /**
  * Shared ESLint flat-config base for every workspace (frontend, backend, mobile,
- * packages/sdk, packages/shared-utils, packages/events-schema).
+ * packages/sdk, packages/shared-utils, packages/types, packages/design-tokens,
+ * packages/events-schema).
  *
  * This is the single source of truth for the recommended presets, shared
- * rules, and common ignores. Workspace configs spread it first and add only
- * genuine overrides (runtime globals, framework plugins, stricter severities):
+ * rules, Node runtime globals, and common ignores. Workspace configs spread it
+ * first and add only genuine overrides (runtime globals, framework plugins,
+ * workspace-specific import restrictions):
  *
  *   import base from '../eslint.config.base.js';
  *   export default [...base, { ... workspace-specific overrides ... }];
@@ -19,6 +21,52 @@
 import js from '@eslint/js';
 import importPlugin from 'eslint-plugin-import';
 import tseslint from 'typescript-eslint';
+
+/** Shared Node.js runtime globals for backend, CLI scripts, and test runners. */
+export const nodeGlobals = {
+  AbortController: 'readonly',
+  AbortSignal: 'readonly',
+  Buffer: 'readonly',
+  Headers: 'readonly',
+  Request: 'readonly',
+  Response: 'readonly',
+  TextDecoder: 'readonly',
+  TextEncoder: 'readonly',
+  URL: 'readonly',
+  URLSearchParams: 'readonly',
+  __dirname: 'readonly',
+  __filename: 'readonly',
+  clearImmediate: 'readonly',
+  clearInterval: 'readonly',
+  clearTimeout: 'readonly',
+  console: 'readonly',
+  crypto: 'readonly',
+  exports: 'writable',
+  fetch: 'readonly',
+  global: 'readonly',
+  globalThis: 'readonly',
+  module: 'writable',
+  process: 'readonly',
+  queueMicrotask: 'readonly',
+  require: 'readonly',
+  setImmediate: 'readonly',
+  setInterval: 'readonly',
+  setTimeout: 'readonly',
+  structuredClone: 'readonly',
+};
+
+/** Canonical test-file glob patterns shared across all workspaces. */
+export const TEST_FILE_GLOBS = [
+  '**/*.test.{ts,tsx,js,mjs,cjs}',
+  '**/*.spec.{ts,tsx,js,mjs,cjs}',
+  '**/*.e2e.{ts,tsx}',
+  '**/test/**',
+  '**/tests/**',
+  '**/tests-e2e/**',
+  '**/e2e/**',
+  '**/__tests__/**',
+  '**/__mocks__/**',
+];
 
 /** @type {import('typescript-eslint').ConfigArray} */
 const base = tseslint.config(
@@ -71,9 +119,6 @@ const base = tseslint.config(
             'object',
             'type',
           ],
-          // Map workspace-scoped package names and common TS path-alias
-          // prefixes to the `internal` group so they sort after third-party
-          // packages but before relative imports.
           pathGroups: [
             {
               pattern: '@stellar-save/**',
@@ -85,7 +130,6 @@ const base = tseslint.config(
               group: 'internal',
               position: 'before',
             },
-            // Common TS path-alias roots — add more here as tsconfig paths grow.
             {
               pattern: '@/**',
               group: 'internal',
@@ -102,9 +146,6 @@ const base = tseslint.config(
               position: 'after',
             },
           ],
-          // Without this, scoped packages also match the built-in `external`
-          // group, which produces duplicate-group warnings and defeats the
-          // ordering above.
           pathGroupsExcludedImportTypes: ['builtin'],
           'newlines-between': 'always',
           alphabetize: { order: 'asc', caseInsensitive: true },
@@ -113,18 +154,11 @@ const base = tseslint.config(
     },
   },
   {
-    // Test files and test runners report progress on stdout by design.
-    files: [
-      '**/*.test.{ts,tsx,js,mjs,cjs}',
-      '**/*.spec.{ts,tsx,js,mjs,cjs}',
-      '**/*.e2e.{ts,tsx}',
-      '**/test/**',
-      '**/tests/**',
-      '**/tests-e2e/**',
-      '**/e2e/**',
-    ],
+    // Test files and test runners report progress on stdout and stub mocks by design.
+    files: TEST_FILE_GLOBS,
     rules: {
       'no-console': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
     },
   },
   {

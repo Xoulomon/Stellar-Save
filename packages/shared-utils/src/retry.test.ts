@@ -11,8 +11,6 @@ function recordingSleep() {
   return { delays, sleep };
 }
 
-const backoff = { initialDelayMs: 100, maxDelayMs: 5000, backoffMultiplier: 2, jitter: 0 };
-
 describe('withRetry', () => {
   it('returns the first successful result without retrying', async () => {
     const { delays, sleep } = recordingSleep();

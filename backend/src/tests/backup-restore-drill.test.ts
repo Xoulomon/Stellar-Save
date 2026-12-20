@@ -11,12 +11,15 @@
  * full end-to-end restore validation functionality.
  */
 
-import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import crypto from 'crypto';
 
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import { createFakeClock } from '../../../tests/factories/clock';
+
 import type { BackupService, S3Client } from '../backup_service';
-import type { RestoreTarget } from '../recovery_service';
 import type { BackupJob } from '../models';
+import type { RestoreTarget } from '../recovery_service';
 
 // Mock the RecoveryService
 jest.mock('../recovery_service');
@@ -60,7 +63,7 @@ class MockS3Client implements S3Client {
 /**
  * Mock RecoveryService for testing.
  */
-class MockRecoveryService {
+class _MockRecoveryService {
   constructor(
     private backupService: BackupService,
     private s3Client: S3Client,
@@ -101,6 +104,8 @@ class MockRestoreTarget implements RestoreTarget {
   }
 }
 
+const drillClock = createFakeClock('2026-02-01T00:00:00.000Z');
+
 /**
  * Mock BackupService for testing.
  */
@@ -110,12 +115,14 @@ class MockBackupService implements Partial<BackupService> {
   createBackup(type: 'full' | 'incremental', baseId?: string): BackupJob {
     const id = crypto.randomUUID();
     const checksum = crypto.createHash('sha256').update(id).digest('hex');
+    drillClock.advance(10);
+    const createdAt = drillClock.timestamp();
     const job: BackupJob = {
       id,
       type,
       status: 'completed',
-      createdAt: Date.now(),
-      completedAt: Date.now(),
+      createdAt,
+      completedAt: createdAt,
       s3Key: `backups/${type}/${id}.json`,
       sizeBytes: 1024,
       checksum,
@@ -146,12 +153,12 @@ class MockBackupService implements Partial<BackupService> {
 
 describe('Backup Restore Drill Integration', () => {
   let mockService: MockBackupService;
-  let mockS3: MockS3Client;
+  let _mockS3: MockS3Client;
   let mockTarget: MockRestoreTarget;
 
   beforeEach(() => {
     mockService = new MockBackupService();
-    mockS3 = new MockS3Client();
+    _mockS3 = new MockS3Client();
     mockTarget = new MockRestoreTarget();
 
     // Mock the RecoveryService import
@@ -196,7 +203,7 @@ describe('Backup Restore Drill Integration', () => {
 
   describe('Restore target validation', () => {
     it('should apply full backup payload to ephemeral target', async () => {
-      const payload = { data: 'test backup content', timestamp: Date.now() };
+      const payload = { data: 'test backup content', timestamp: drillClock.timestamp() };
       await mockTarget.applyFull(payload);
 
       expect(mockTarget.snapshot).toEqual(payload);
@@ -255,7 +262,7 @@ describe('Backup Restore Drill Integration', () => {
     it('should validate restore duration against RTO threshold', () => {
       const rtoThresholdMs = 5 * 60 * 1000; // 5 minutes
       const restoreTimes = [
-        { duration: 100, valid: true },    // 100ms
+        { duration: 100, valid: true }, // 100ms
         { duration: 120000, valid: true }, // 2 minutes
         { duration: 300000, valid: true }, // 5 minutes (at threshold)
         { duration: 300001, valid: false }, // 5min 1ms (exceeds)
@@ -271,11 +278,12 @@ describe('Backup Restore Drill Integration', () => {
 
   describe('Drill run lifecycle', () => {
     it('should track drill run with result', () => {
+      const startedAt = drillClock.timestamp();
       const drillRun = {
         id: crypto.randomUUID(),
         status: 'passed' as const,
-        startedAt: Date.now(),
-        completedAt: Date.now() + 150,
+        startedAt,
+        completedAt: startedAt + 150,
         durationMs: 150,
         recordCount: 42,
         checksum: 'abc123',
@@ -289,11 +297,12 @@ describe('Backup Restore Drill Integration', () => {
     });
 
     it('should track failed drill with error details', () => {
+      const startedAt = drillClock.timestamp();
       const drillRun = {
         id: crypto.randomUUID(),
         status: 'failed' as const,
-        startedAt: Date.now(),
-        completedAt: Date.now() + 50,
+        startedAt,
+        completedAt: startedAt + 50,
         durationMs: 50,
         error: 'No completed full backup available for restore drill',
         integrityChecks: [],
@@ -309,7 +318,7 @@ describe('Backup Restore Drill Integration', () => {
         id: crypto.randomUUID(),
         level: 'error' as const,
         message: 'Restore drill failed: checksum mismatch',
-        timestamp: Date.now(),
+        timestamp: drillClock.timestamp(),
         acknowledged: false,
       };
 
@@ -371,19 +380,20 @@ describe('Backup Restore Drill Integration', () => {
 
   describe('Drill state management', () => {
     it('should maintain drill run history', () => {
+      const now = drillClock.timestamp();
       const runs = [
         {
           id: crypto.randomUUID(),
           status: 'passed' as const,
-          startedAt: Date.now() - 1000,
-          completedAt: Date.now() - 900,
+          startedAt: now - 1000,
+          completedAt: now - 900,
           durationMs: 100,
         },
         {
           id: crypto.randomUUID(),
           status: 'passed' as const,
-          startedAt: Date.now(),
-          completedAt: Date.now() + 150,
+          startedAt: now,
+          completedAt: now + 150,
           durationMs: 150,
         },
       ];
@@ -393,19 +403,20 @@ describe('Backup Restore Drill Integration', () => {
     });
 
     it('should track acknowledged vs unacknowledged alerts', () => {
+      const now = drillClock.timestamp();
       const alerts = [
         {
           id: crypto.randomUUID(),
           level: 'error' as const,
           message: 'Drill failed',
-          timestamp: Date.now(),
+          timestamp: now,
           acknowledged: false,
         },
         {
           id: crypto.randomUUID(),
           level: 'warning' as const,
           message: 'Slow restore',
-          timestamp: Date.now(),
+          timestamp: now,
           acknowledged: true,
         },
       ];
