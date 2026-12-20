@@ -16,3 +16,7 @@ export type { EmptyStateProps } from '../EmptyState/EmptyState';
 
 export { ErrorState } from '../ErrorState/ErrorState';
 export type { ErrorStateProps } from '../ErrorState/ErrorState';
+
+// StateView (#2204)
+export { StateView } from '../StateView/StateView';
+export type { StateViewProps } from '../StateView/StateView';

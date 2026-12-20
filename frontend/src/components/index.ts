@@ -77,3 +77,7 @@ export { PayoutQueue } from './PayoutQueue';
 export type { PayoutQueueProps } from './PayoutQueue';
 export { PayoutStatusScreen } from './PayoutStatusScreen';
 export type { PayoutStatusScreenProps } from './PayoutStatusScreen';
+
+// StateView — unified async-data feedback component (#2204)
+export { StateView } from './StateView/StateView';
+export type { StateViewProps } from './StateView/StateView';
