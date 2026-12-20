@@ -1,5 +1,6 @@
 import './GroupMetrics.css';
 import { Card } from './Card';
+import { formatDurationHours } from '../utils/formatters';
 
 import type { DetailedGroup, GroupContribution, GroupCycle } from '../utils/groupApi';
 
@@ -103,11 +104,7 @@ function getHealthScore(
 }
 
 function formatAverageContributionTime(hours: number) {
-  if (hours <= 0) return '0 hours';
-  if (hours >= 24) {
-    return `${(hours / 24).toFixed(1)} days`;
-  }
-  return `${hours.toFixed(1)} hours`;
+  return formatDurationHours(hours);
 }
 
 function getTrendLabel(trend: Trend) {

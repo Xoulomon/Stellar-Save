@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 import { formatShortAddress as formatAddress } from '../lib/formatters';
+import { formatXlmAmount } from '../utils/formatters';
 
 import type { ContributionCycle, Member } from '../types/contribution';
 
@@ -95,7 +96,7 @@ function MemberRow({ member, isCurrentUser }: { member: Member; isCurrentUser: b
       <div className="flex items-center gap-2">
         {member.amount !== undefined && member.contributed && (
           <span className="text-sm font-semibold text-green-700">
-            {member.amount.toFixed(2)} XLM
+            {formatXlmAmount(member.amount)}
           </span>
         )}
         <span

@@ -1,4 +1,5 @@
 import { Box, Stack, Typography, Chip, Alert, CircularProgress, Divider } from '@mui/material';
+import { formatBytes } from '../../utils/formatters';
 
 import type { SimulationResult } from '../../types/transactionBuilder';
 
@@ -93,9 +94,7 @@ export function SimulationPanel({ result, loading, onRetry }: SimulationPanelPro
                 Footprint
               </Typography>
               <Typography variant="body2" fontWeight={600}>
-                {result.footprintBytes > 1024
-                  ? `${(result.footprintBytes / 1024).toFixed(1)} KB`
-                  : `${result.footprintBytes} B`}
+                {formatBytes(result.footprintBytes)}
               </Typography>
             </Box>
           )}

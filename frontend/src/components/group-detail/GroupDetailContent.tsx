@@ -8,6 +8,7 @@ import { ContributionFlow } from '../ContributionFlow';
 import { InsurancePanel } from '../InsurancePanel';
 import { GroupReportExportButton } from '../GroupReportExportButton';
 import { useNavigation } from '../../routing/useNavigation';
+import { formatProgress } from '../../utils/formatters';
 import { useWallet } from '../../hooks/useWallet';
 import { useGroup } from '../../hooks/useGroup';
 import { queryKeys } from '../../lib/queryKeys';
@@ -107,7 +108,7 @@ export function GroupDetailContent() {
             <Box>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                 <Typography variant="body2" color="text.secondary">Progress</Typography>
-                <Typography variant="body2" fontWeight={600}>{progress.toFixed(1)}%</Typography>
+                <Typography variant="body2" fontWeight={600}>{formatProgress(progress)}</Typography>
               </Box>
               <LinearProgress variant="determinate" value={progress} sx={{ height: 8, borderRadius: 4 }} />
               <Typography variant="caption" color="text.secondary">
