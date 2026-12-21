@@ -50,6 +50,7 @@ const SQL_INJECTION_PATTERNS = [
 export interface SanitizationOptions {
   allowHtml?: boolean;
   maxLength?: number;
+  fieldMaxLengths?: Record<string, number>;
   stripSql?: boolean;
   fieldName?: string;
 }
@@ -143,8 +144,10 @@ export class InputSanitizer {
       for (const [key, value] of Object.entries(obj)) {
         // Sanitize the key as well
         const sanitizedKey = this.sanitizeString(key, { ...options, maxLength: 100 });
+        const fieldMaxLength = options.fieldMaxLengths?.[key];
         sanitized[sanitizedKey] = this.sanitizeObject(value, {
           ...options,
+          maxLength: fieldMaxLength ?? options.maxLength,
           fieldName: key,
         });
       }
@@ -275,6 +278,32 @@ export const sanitizeGroupMetadataMiddleware = (
 };
 
 /**
+ * Sanitize all group input once, applying the metadata length limit in the
+ * same pass so metadata is never encoded twice.
+ */
+export const sanitizeGroupInputMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  try {
+    if (req.body && typeof req.body === 'object') {
+      req.body = InputSanitizer.sanitizeObject(req.body, {
+        allowHtml: false,
+        stripSql: true,
+        fieldMaxLengths: { metadata: 500 },
+      });
+    }
+    next();
+  } catch {
+    res.status(400).json({
+      error: 'Invalid group input',
+      message: 'Group input contains invalid content',
+    });
+  }
+};
+
+/**
  * Middleware for profile data validation
  */
 export const sanitizeProfileMiddleware = (
@@ -291,6 +320,36 @@ export const sanitizeProfileMiddleware = (
     res.status(400).json({
       error: 'Invalid profile data',
       message: 'Profile contains invalid content',
+    });
+  }
+};
+
+/**
+ * Middleware for comment validation.
+ *
+ * Apply this instead of the general middleware for comment-only routes so the
+ * comment is sanitized exactly once.
+ */
+export const sanitizeCommentMiddleware = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  try {
+    if (typeof req.body?.comment === 'string') {
+      req.body.comment = InputSanitizer.sanitizeComment(req.body.comment);
+      next();
+      return;
+    }
+
+    res.status(400).json({
+      error: 'Invalid comment',
+      message: 'Comment must be a string',
+    });
+  } catch {
+    res.status(400).json({
+      error: 'Invalid comment',
+      message: 'Comment contains invalid content',
     });
   }
 };
