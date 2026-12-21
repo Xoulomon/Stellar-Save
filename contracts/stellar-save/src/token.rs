@@ -45,20 +45,15 @@ pub fn validate_token(env: &Env, token_address: &Address) -> Result<u32, Stellar
 #[cfg(test)]
 mod tests {
     use super::*;
-    use soroban_sdk::{testutils::Address as _, token::TokenClient, Address, Env};
-
-    /// Deploy a mock SEP-41 token (Stellar Asset Contract) in the test environment.
-    fn deploy_mock_token(env: &Env, admin: &Address) -> Address {
-        let token_address = env.register_stellar_asset_contract_v2(admin.clone());
-        token_address.address()
-    }
+    use crate::test_utils::MockToken;
+    use soroban_sdk::{token::TokenClient, Env};
 
     #[test]
     fn test_validate_token_valid_7_decimals() {
         let env = Env::default();
         env.mock_all_auths();
-        let admin = Address::generate(&env);
-        let token_address = deploy_mock_token(&env, &admin);
+        let token = MockToken::deploy(&env);
+        let token_address = token.address;
 
         // Stellar Asset Contracts report 7 decimals
         let result = validate_token(&env, &token_address);
@@ -69,8 +64,8 @@ mod tests {
     fn test_validate_token_returns_decimals() {
         let env = Env::default();
         env.mock_all_auths();
-        let admin = Address::generate(&env);
-        let token_address = deploy_mock_token(&env, &admin);
+        let token = MockToken::deploy(&env);
+        let token_address = token.address;
 
         let client = TokenClient::new(&env, &token_address);
         let expected_decimals = client.decimals();

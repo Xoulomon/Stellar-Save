@@ -127,14 +127,7 @@ pub fn calculate_penalty(
         .saturating_add(config.penalty_increment_bps.saturating_mul(increments));
     let capped_bps = raw_bps.min(config.max_penalty_bps);
 
-    // penalty = contribution_amount * capped_bps / 10_000
-    // Split into quotient/remainder so the multiplication cannot overflow i128
-    // for large contribution amounts (issue #1718). Result is identical to the
-    // naive formula whenever that formula does not overflow.
-    let bps = capped_bps as i128;
-    let whole = (contribution_amount / 10_000).saturating_mul(bps);
-    let part = (contribution_amount % 10_000) * bps / 10_000;
-    whole.saturating_add(part)
+    crate::fee::calculate_fee(contribution_amount, capped_bps)
 }
 
 /// Applies a penalty to a member for missing a contribution in `cycle_id`.
@@ -265,11 +258,10 @@ pub fn recover_penalty(
 
     // 4. Load config and calculate required recovery amount
     let config = load_penalty_config(env, group_id);
-    let recovery_fee = group
-        .contribution_amount
-        .checked_mul(config.recovery_fee_bps as i128)
-        .ok_or(StellarSaveError::Overflow)?
-        / 10_000;
+    let recovery_fee = crate::fee::calculate_fee(
+        group.contribution_amount,
+        config.recovery_fee_bps,
+    );
     let required = group
         .contribution_amount
         .checked_add(recovery_fee)

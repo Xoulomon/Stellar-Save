@@ -328,11 +328,7 @@ impl PoolCalculator {
         }
 
         // v1: 0 fees
-        let fees = 0i128;
-
-        let net_payout = total_pool
-            .checked_sub(fees)
-            .ok_or(StellarSaveError::InternalError)?;
+        let net_payout = crate::fee::net_after_fee(total_pool, 0);
 
         Ok(net_payout)
     }
