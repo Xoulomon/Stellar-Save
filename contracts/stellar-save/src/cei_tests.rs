@@ -24,15 +24,16 @@
 extern crate std;
 
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, testutils::{Address as _, Ledger as _},
+    contract, contractimpl, symbol_short,
+    testutils::{Address as _, Ledger as _},
     Address, Env, Symbol,
 };
 
 use crate::contribution::ContributionRecord;
+use crate::errors::ContractError;
 use crate::group::{Group, GroupStatus, TokenConfig};
 use crate::refund::RefundRecord;
 use crate::storage::StorageKeyBuilder;
-use crate::errors::ContractError;
 use crate::StellarSaveContract;
 
 const CONTRIBUTION: i128 = 10_000_000;
@@ -121,13 +122,10 @@ impl ReentrantToken {
                 StellarSaveContract::request_refund(env.clone(), group_id, 0u32, actor.clone())
                     .is_err()
             }
-            MODE_CONTRIBUTE => StellarSaveContract::contribute(
-                env.clone(),
-                group_id,
-                actor.clone(),
-                CONTRIBUTION,
-            )
-            .is_err(),
+            MODE_CONTRIBUTE => {
+                StellarSaveContract::contribute(env.clone(), group_id, actor.clone(), CONTRIBUTION)
+                    .is_err()
+            }
             MODE_EMERGENCY_WITHDRAW => {
                 StellarSaveContract::emergency_withdraw(env.clone(), group_id, actor.clone())
                     .is_err()
@@ -363,10 +361,11 @@ fn emergency_withdraw_removes_profile_before_calling_the_token() {
 
     // Seed group balance so emergency_withdraw can deduct
     fixture.env.as_contract(&fixture.contract_id, || {
-        fixture.env.storage().persistent().set(
-            &StorageKeyBuilder::group_balance(group_id),
-            &CONTRIBUTION,
-        );
+        fixture
+            .env
+            .storage()
+            .persistent()
+            .set(&StorageKeyBuilder::group_balance(group_id), &CONTRIBUTION);
     });
 
     fixture.token_client.arm(

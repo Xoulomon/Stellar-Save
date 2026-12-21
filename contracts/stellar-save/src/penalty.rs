@@ -187,7 +187,7 @@ pub fn apply_penalty(
         let balance_key = StorageKeyBuilder::group_balance(group_id);
         let current_balance: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
         let new_balance = current_balance.saturating_sub(penalty_amount);
-        env.storage().persistent().set(&balance_key, &new_balance);
+        env.set_persistent(&balance_key, &new_balance);
 
         // Accumulate total penalty for this member
         state.total_penalty = state
@@ -285,7 +285,7 @@ pub fn recover_penalty(
     let new_balance = current_balance
         .checked_add(amount_paid)
         .ok_or(StellarSaveError::Overflow)?;
-    env.storage().persistent().set(&balance_key, &new_balance);
+    env.set_persistent(&balance_key, &new_balance);
 
     // 6. Decrement missed cycles and reset accumulated penalty
     state.missed_cycles = state.missed_cycles.saturating_sub(1);
@@ -325,7 +325,7 @@ pub fn get_penalty_state(env: &Env, group_id: u64, member: Address) -> MemberPen
 /// must enforce authorization before calling this).
 pub fn set_penalty_config(env: &Env, group_id: u64, config: PenaltyConfig) {
     let key = penalty_config_storage_key(group_id);
-    env.storage().persistent().set(&key, &config);
+    env.set_persistent(&key, &config);
 }
 
 // ─── Internal Helpers ─────────────────────────────────────────────────────────
@@ -351,7 +351,7 @@ fn load_penalty_state(env: &Env, group_id: u64, member: Address) -> MemberPenalt
 
 fn save_penalty_state(env: &Env, group_id: u64, member: Address, state: &MemberPenaltyState) {
     let key = penalty_state_key(group_id, member);
-    env.storage().persistent().set(&key, state);
+    env.set_persistent(&key, state);
 }
 
 fn append_penalty_record(env: &Env, group_id: u64, member: Address, record: PenaltyRecord) {
@@ -362,7 +362,7 @@ fn append_penalty_record(env: &Env, group_id: u64, member: Address, record: Pena
         .get::<_, soroban_sdk::Vec<PenaltyRecord>>(&key)
         .unwrap_or_else(|| soroban_sdk::Vec::new(env));
     history.push_back(record);
-    env.storage().persistent().set(&key, &history);
+    env.set_persistent(&key, &history);
 }
 
 fn mark_record_recovered(env: &Env, group_id: u64, member: Address, cycle_id: u32) {
@@ -384,7 +384,7 @@ fn mark_record_recovered(env: &Env, group_id: u64, member: Address, cycle_id: u3
             break;
         }
     }
-    env.storage().persistent().set(&key, &history);
+    env.set_persistent(&key, &history);
 }
 
 // ─── Storage Key Constructors ─────────────────────────────────────────────────
@@ -392,6 +392,7 @@ fn mark_record_recovered(env: &Env, group_id: u64, member: Address, cycle_id: u3
 // We use Symbol-based tuple keys stored directly in persistent storage.
 // This avoids modifying the existing StorageKey enum.
 
+use crate::storage::PersistentWrite;
 use soroban_sdk::Symbol;
 
 fn penalty_config_storage_key(group_id: u64) -> (Symbol, u64) {

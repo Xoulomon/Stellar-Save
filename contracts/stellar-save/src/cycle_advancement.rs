@@ -1,3 +1,4 @@
+use crate::storage::PersistentWrite;
 use crate::{
     errors::ContractError as StellarSaveError,
     events::EventEmitter,
@@ -120,7 +121,7 @@ pub fn try_advance_cycle(
     group.advance_cycle(env);
 
     // Persist updated group
-    env.storage().persistent().set(&group_key, &group);
+    env.set_persistent(&group_key, &group);
 
     // Emit CycleAdvanced for the new cycle (only if group is still running)
     if !group.is_complete() {

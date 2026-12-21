@@ -1,6 +1,7 @@
 use crate::errors::ContractError as StellarSaveError;
 use crate::events::EventEmitter;
 use crate::group::{Group, GroupStatus};
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use soroban_sdk::{Address, Env, Map};
 
@@ -17,10 +18,8 @@ pub fn execute_dissolution(
 
     group.status = GroupStatus::Cancelled;
     group.is_active = false;
-    env.storage().persistent().set(&group_key, group);
-    env.storage()
-        .persistent()
-        .set(&status_key, &GroupStatus::Cancelled);
+    env.set_persistent(&group_key, group);
+    env.set_persistent(&status_key, &GroupStatus::Cancelled);
 
     let token_config_key = StorageKeyBuilder::group_token_config(group_id);
     let token_config: crate::group::TokenConfig = env
@@ -87,7 +86,7 @@ pub fn execute_dissolution(
             amount: refund_amount,
             refunded_at: now,
         };
-        env.storage().persistent().set(&refund_key, &refund_record);
+        env.set_persistent(&refund_key, &refund_record);
 
         token_client.transfer(&env.current_contract_address(), &member, &refund_amount);
 
@@ -116,7 +115,7 @@ pub fn execute_contribution_change(
 
     let old_amount = group.contribution_amount;
     group.contribution_amount = new_amount;
-    env.storage().persistent().set(&group_key, group);
+    env.set_persistent(&group_key, group);
 
     // Clear proposal and votes
     env.storage().persistent().remove(&proposal_key);

@@ -224,12 +224,18 @@ impl TestHarness {
         // survives for the struct.  The harness itself is single-threaded and
         // dropped at test exit.  Extending to `'static` is safe here because
         // `Env` itself is `Clone`/`Send`-safe and the SAC address is stable.
-        let sac: soroban_sdk::token::StellarAssetClient<'static> =
-            unsafe { core::mem::transmute(soroban_sdk::token::StellarAssetClient::new(&env, &token)) };
+        let sac: soroban_sdk::token::StellarAssetClient<'static> = unsafe {
+            core::mem::transmute(soroban_sdk::token::StellarAssetClient::new(&env, &token))
+        };
 
         let contract_id = env.register(StellarSaveContract, ());
 
-        TestHarness { env, contract_id, token, sac }
+        TestHarness {
+            env,
+            contract_id,
+            token,
+            sac,
+        }
     }
 
     /// Return a fresh `StellarSaveContractClient` bound to this environment.
@@ -251,7 +257,12 @@ impl TestHarness {
     /// * `contribution_amount` – required contribution per cycle in stroops
     /// * `cycle_duration`      – cycle length in seconds
     /// * `max_members`         – maximum number of members in the group
-    pub fn new_group(&self, contribution_amount: i128, cycle_duration: u64, max_members: u32) -> u64 {
+    pub fn new_group(
+        &self,
+        contribution_amount: i128,
+        cycle_duration: u64,
+        max_members: u32,
+    ) -> u64 {
         let creator = Address::generate(&self.env);
         self.client().create_group(
             &creator,

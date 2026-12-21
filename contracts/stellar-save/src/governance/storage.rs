@@ -4,6 +4,7 @@
 //! `env.storage()` calls out of the higher-level voting and execution modules.
 //! Each function has a single, clearly-named responsibility.
 
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use soroban_sdk::{Address, Env};
 
@@ -18,7 +19,7 @@ pub fn dissolve_vote_count(env: &Env, group_id: u64) -> u32 {
 /// Persists the updated dissolution-vote count.
 pub fn set_dissolve_vote_count(env: &Env, group_id: u64, count: u32) {
     let key = StorageKeyBuilder::dissolve_vote_count(group_id);
-    env.storage().persistent().set(&key, &count);
+    env.set_persistent(&key, &count);
 }
 
 /// Returns `true` if `member` has already cast a dissolution vote.
@@ -30,7 +31,7 @@ pub fn has_voted_dissolve(env: &Env, group_id: u64, member: &Address) -> bool {
 /// Records that `member` has cast a dissolution vote.
 pub fn record_dissolve_vote(env: &Env, group_id: u64, member: &Address) {
     let key = StorageKeyBuilder::dissolve_vote(group_id, member.clone());
-    env.storage().persistent().set(&key, &true);
+    env.set_persistent(&key, &true);
 }
 
 // ─── Contribution-amount vote helpers ────────────────────────────────────────
@@ -51,7 +52,7 @@ pub fn contribution_vote_count(env: &Env, group_id: u64) -> u32 {
 /// Persists the updated contribution-change vote count.
 pub fn set_contribution_vote_count(env: &Env, group_id: u64, count: u32) {
     let key = StorageKeyBuilder::contribution_amount_vote_count(group_id);
-    env.storage().persistent().set(&key, &count);
+    env.set_persistent(&key, &count);
 }
 
 /// Returns `true` if `member` has already voted on the current contribution
@@ -64,5 +65,5 @@ pub fn has_voted_contribution_change(env: &Env, group_id: u64, member: &Address)
 /// Records that `member` has voted on the current contribution-change proposal.
 pub fn record_contribution_vote(env: &Env, group_id: u64, member: &Address) {
     let key = StorageKeyBuilder::contribution_member_vote(group_id, member.clone());
-    env.storage().persistent().set(&key, &true);
+    env.set_persistent(&key, &true);
 }

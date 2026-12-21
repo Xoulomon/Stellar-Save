@@ -492,3 +492,43 @@ Group Size   Cycles   Ops Before   Ops After    Ops Saved    Reduction %
 **Optimized By**: Senior Smart Contract Developer
 **Contract**: Stellar-Save ROSCA v0.1.0
 **Target**: 20% gas reduction ✅ **ACHIEVED** (23.7%)
+
+## Storage classes, TTL and footprint (Issue #2250)
+
+### Policy
+
+| Class | Used for | TTL policy |
+|---|---|---|
+| persistent | group, member, contribution, payout, refund, governance records | bumped on **every** write through `PersistentWrite::set_persistent` (`storage.rs`); hot entries in `repository.rs` are also bumped on read |
+| instance | the contract instance (the contract stores no data entries here) | `extend_instance_ttl` once per state-changing entry point: `create_group`, `join_group`, `activate_group`, `contribute`, `contribute_batch`, `execute_payout`, `request_refund` |
+| temporary | reminder / dedup flags | never bumped; allowed to expire |
+
+Threshold and target are `TTL_THRESHOLD_LEDGERS` (30 days) and
+`TTL_EXTEND_TO_LEDGERS` (365 days). The host skips the extension when the entry
+already outlives the threshold, so bumping on every write does not pay rent
+repeatedly (covered by `ttl_is_not_bumped_while_entry_is_above_threshold`).
+
+Before this change, only writes made through `GroupRepository` were bumped; ~90
+direct `env.storage().persistent().set(..)` call sites in `contract.rs`,
+`payout_executor.rs`, `governance/*`, `penalty.rs`, `refund.rs`, `pause.rs`,
+`deadline.rs`, `rating.rs`, `milestones.rs`, `cycle_advancement.rs`,
+`migration.rs` and `clone.rs` could leave contribution, payout and member
+entries on the network-minimum TTL (4,095 ledgers, under 6 hours on testnet
+defaults). All production writes now use the helper.
+
+### Footprint benchmark
+
+Measured with `env.cost_estimate().resources()` right after
+`create_group` (3 members, sequential order), see
+`storage_ttl_tests::create_group_footprint_stays_within_recorded_ceiling`:
+
+| Metric | Value |
+|---|---|
+| ledger entries written | 5 |
+| bytes written | 1,556 |
+| disk read entries | 0 |
+| persistent entries rent-bumped | 4 |
+
+The test fails if `create_group` writes more than 6 entries or 2,000 bytes.
+Because the new helper only adds an `extend_ttl` host call and writes no extra
+entries, the write footprint is unchanged by this issue.

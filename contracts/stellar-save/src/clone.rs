@@ -1,5 +1,6 @@
 use soroban_sdk::{Address, Env};
 
+use crate::storage::PersistentWrite;
 use crate::{
     errors::ContractError as StellarSaveError,
     events::EventEmitter,
@@ -67,7 +68,7 @@ pub fn clone_group(
     let new_id = current_id
         .checked_add(1)
         .ok_or(StellarSaveError::Overflow)?;
-    env.storage().persistent().set(&id_key, &new_id);
+    env.set_persistent(&id_key, &new_id);
 
     // Apply overrides
     let contribution_amount = overrides
@@ -94,12 +95,10 @@ pub fn clone_group(
     );
 
     // Persist new group
-    env.storage()
-        .persistent()
-        .set(&StorageKeyBuilder::group_data(new_id), &new_group);
+    env.set_persistent(&StorageKeyBuilder::group_data(new_id), &new_group);
 
     // Persist status as Pending
-    env.storage().persistent().set(
+    env.set_persistent(
         &StorageKeyBuilder::group_status(new_id),
         &GroupStatus::Pending,
     );
@@ -112,7 +111,7 @@ pub fn clone_group(
         },
         None => token_config,
     };
-    env.storage().persistent().set(
+    env.set_persistent(
         &StorageKeyBuilder::group_token_config(new_id),
         &new_token_config,
     );
