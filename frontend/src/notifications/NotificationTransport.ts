@@ -12,8 +12,10 @@
  * - Retry logic and error handling
  */
 
-import { postToServiceWorker } from './serviceWorkerRegistration';
 import { canShowNotifications } from './notificationPermission';
+import { postToServiceWorker } from './serviceWorkerRegistration';
+import { logger } from '../lib/logger';
+
 import type {
   TransportNotification,
   DeliveryChannel,
@@ -266,7 +268,7 @@ export class NotificationTransport {
       try {
         cb(result);
       } catch (error) {
-        console.error('[Transport] Callback error:', error);
+        logger.error('[Transport] Callback error:', error);
       }
     });
   }

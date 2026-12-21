@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useCancellableRequest } from './useCancellableRequest';
 import { EventService } from '../lib/EventService';
+import { logger } from '../lib/logger';
 
 
 import type { AppEvent, EventType } from '../types/events';
@@ -233,7 +234,7 @@ export function useActivityFeed(options: UseActivityFeedOptions = {}): UseActivi
       setItems((prev) => [item, ...prev]);
     });
 
-    service.startWatching().catch(console.error);
+    service.startWatching().catch((err) => logger.error('Unhandled async error:', err));
 
     return () => {
       unsubscribe();

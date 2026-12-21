@@ -14,6 +14,7 @@
 
 import { canShowNotifications } from './notificationPermission';
 import { postToServiceWorker } from './serviceWorkerRegistration';
+import { logger } from '../lib/logger';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +51,7 @@ const activeTimeouts = new Map<string, number>();
  */
 export function scheduleContributionReminders(reminder: ContributionReminder): void {
   if (!canShowNotifications()) {
-    console.warn('[Scheduler] Notifications not permitted — skipping schedule.');
+    logger.warn('[Scheduler] Notifications not permitted — skipping schedule.');
     return;
   }
 

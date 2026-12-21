@@ -91,6 +91,8 @@ export function Avatar({ src, alt, name = '', size = 'md', className = '' }: Ava
         <img
           src={src}
           alt={displayName}
+          loading="lazy"
+          decoding="async"
           className={`avatar-image ${imageLoaded ? 'avatar-image-loaded' : ''}`}
           onError={handleImageError}
           onLoad={handleImageLoad}
@@ -100,7 +102,13 @@ export function Avatar({ src, alt, name = '', size = 'md', className = '' }: Ava
       {showInitials && <span className="avatar-initials">{initials}</span>}
 
       {showIdenticon && (
-        <img src={generateIdenticon(name)} alt={displayName} className="avatar-identicon" />
+        <img
+          src={generateIdenticon(name)}
+          alt={displayName}
+          loading="lazy"
+          decoding="async"
+          className="avatar-identicon"
+        />
       )}
 
       {!showImage && !showInitials && !showIdenticon && <span className="avatar-fallback">?</span>}
