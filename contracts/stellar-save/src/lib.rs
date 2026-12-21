@@ -1,4 +1,17 @@
 #![no_std]
+#![warn(clippy::pedantic)]
+// Pedantic lints are warnings in this contract. These exceptions keep the
+// generated Soroban-style API and existing numeric compatibility readable.
+#![allow(
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::module_name_repetitions,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 
 //! # Stellar-Save Smart Contract
 //!
@@ -47,6 +60,7 @@ pub mod deadline;
 pub mod error;
 pub mod errors;
 pub mod events;
+pub mod fee;
 pub mod governance;
 pub mod group;
 pub mod helpers;

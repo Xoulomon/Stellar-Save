@@ -20,6 +20,13 @@ pnpm check:abi
 
 This runs a Vitest test (`src/abi-drift.test.ts`) that compares `CONTRACT_FUNCTIONS` in `src/contract.ts` against the canonical list in `src/contractAbi.json`.
 
+Contract method bindings are generated from the WASM contract spec artifact:
+
+```bash
+pnpm --filter @stellar-save/sdk generate:bindings
+pnpm --filter @stellar-save/sdk check:bindings
+```
+
 ### Updating the Contract ABI
 
 When the contract is upgraded with new functions:

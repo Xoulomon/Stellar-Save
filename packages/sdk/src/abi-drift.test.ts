@@ -9,6 +9,7 @@ import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 
 import { CONTRACT_FUNCTIONS } from './contract';
+import { ContractMethod } from './generated/contractBindings';
 
 describe('SDK ABI Drift Test', () => {
   it('SDK contract function names match the live contract ABI spec', () => {
@@ -24,5 +25,7 @@ describe('SDK ABI Drift Test', () => {
     for (const method of sdkMethods) {
       expect(abiMethods).toContain(method);
     }
+    const typedMethod: ContractMethod = 'create_group';
+    expect(typedMethod).toBe('create_group');
   });
 });

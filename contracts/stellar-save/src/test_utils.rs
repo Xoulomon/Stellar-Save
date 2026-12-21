@@ -30,6 +30,16 @@ use crate::{StellarSaveContract, StellarSaveContractClient};
 
 // ─── Environment & Client Setup ──────────────────────────────────────
 
+/// Create the canonical mock contract environment for contract tests.
+pub fn setup_test_env() -> Env {
+    create_env()
+}
+
+/// Alias for code that reads more naturally than `setup_test_env`.
+pub fn create_test_env() -> Env {
+    setup_test_env()
+}
+
 /// Initialize the StellarSave contract and return all necessary test components.
 ///
 /// This is the primary setup function for integration tests. It:
@@ -50,7 +60,7 @@ pub fn setup<'a>() -> (
     Address,
     StellarAssetClient<'a>,
 ) {
-    let env = create_env();
+    let env = setup_test_env();
 
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
@@ -181,6 +191,83 @@ pub fn setup_3_member_group(
 ) -> (u64, Address, Address, Address) {
     let contribution = 10 * crate::xlm::STROOPS_PER_XLM;
     setup_3_member_group_with_params(env, client, sac, contribution, 10u32, 100)
+}
+
+/// Create a named set of deterministic test users.
+///
+/// This factory centralizes address generation and keeps test setup readable
+/// when a scenario needs several independent identities.
+#[derive(Clone)]
+pub struct TestUsers {
+    pub users: soroban_sdk::Vec<Address>,
+}
+
+impl TestUsers {
+    pub fn new(env: &Env, count: usize) -> Self {
+        Self {
+            users: generate_addresses(env, count),
+        }
+    }
+
+    pub fn get(&self, index: u32) -> Address {
+        self.users.get(index).expect("test user index is in bounds")
+    }
+
+    pub fn len(&self) -> u32 {
+        self.users.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.users.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod test_utils_tests {
+    use super::*;
+
+    #[test]
+    fn test_user_factory_creates_independent_addresses() {
+        let env = create_env();
+        let users = TestUsers::new(&env, 3);
+        assert_eq!(users.len(), 3);
+        assert_ne!(users.get(0), users.get(1));
+        assert_ne!(users.get(1), users.get(2));
+    }
+
+    #[test]
+    fn mock_token_factory_deploys_callable_token() {
+        let env = create_env();
+        env.mock_all_auths();
+        let token = MockToken::deploy(&env);
+        let client = token.client(&env);
+        assert_eq!(client.decimals(), 7);
+    }
+}
+
+/// Factory for an independent mock SEP-41 token.
+pub struct MockToken {
+    pub address: Address,
+}
+
+/// Create a mock token in the supplied test environment.
+pub fn create_mock_token(env: &Env) -> MockToken {
+    let admin = generate_address(env);
+    MockToken {
+        address: env.register_stellar_asset_contract_v2(admin).address(),
+    }
+}
+
+impl MockToken {
+    pub fn deploy(env: &Env) -> Self {
+        Self {
+            address: deploy_mock_token(env),
+        }
+    }
+
+    pub fn client<'a>(&self, env: &'a Env) -> StellarAssetClient<'a> {
+        StellarAssetClient::new(env, &self.address)
+    }
 }
 
 // ─── TestHarness ──────────────────────────────────────────────────────────────

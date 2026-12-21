@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "pnpm --filter @stellar-save/sdk check:bindings && tsc -b && vite build",
     "build:analyze": "tsc -b && vite build && open dist/stats.html",
     "size": "node scripts/check-bundle-size.mjs",
     "size:update": "node scripts/check-bundle-size.mjs --update",
