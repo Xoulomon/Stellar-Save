@@ -255,6 +255,16 @@ describe('Config - Validation & Schema', () => {
         expect(true).toBe(true);
       }
     });
+
+    it('should parse Soroban RPC timeout and retry settings', async () => {
+      process.env.SOROBAN_RPC_TIMEOUT_MS = '2500';
+      process.env.SOROBAN_RPC_RETRY_ATTEMPTS = '4';
+
+      const { config } = await import('../config');
+
+      expect(config.soroban.timeoutMs).toBe(2500);
+      expect(config.soroban.retryAttempts).toBe(4);
+    });
   });
 
   describe('URL validation', () => {

@@ -134,6 +134,16 @@ export class InternalError extends AppError {
   }
 }
 
+export class CircuitBreakerOpenError extends Error {
+  readonly code = 'CIRCUIT_OPEN';
+
+  constructor(message = 'Circuit breaker is OPEN') {
+    super(message);
+    this.name = 'CircuitBreakerOpenError';
+    Object.setPrototypeOf(this, new.target.prototype);
+  }
+}
+
 export function isAppError(err: unknown): err is AppError {
   return err instanceof AppError;
 }
