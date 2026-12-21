@@ -187,6 +187,30 @@ const envSchema = z.object({
   // ── Soroban connection pool ────────────────────────────────────────────────
   SOROBAN_POOL_SIZE: z.string().regex(/^\d+$/).default('5').transform(Number),
   SOROBAN_POOL_TIMEOUT_MS: z.string().regex(/^\d+$/).default('5000').transform(Number),
+  SOROBAN_RPC_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('8000')
+    .transform(Number)
+    .refine((value) => value > 0),
+  SOROBAN_RPC_RETRY_ATTEMPTS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('3')
+    .transform(Number)
+    .refine((value) => value > 0),
+
+  // ── Request limits ────────────────────────────────────────────────────────
+  REQUEST_BODY_LIMIT: z
+    .string()
+    .regex(/^\d+(?:b|kb|mb|gb)?$/i)
+    .default('1mb'),
+  REQUEST_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('30000')
+    .transform(Number)
+    .refine((value) => value > 0),
 
   // ── RPC circuit breakers (Soroban / Horizon) ──────────────────────────────
   RPC_BREAKER_TIMEOUT_MS: z.string().regex(/^\d+$/).default('8000').transform(Number),
@@ -504,6 +528,13 @@ export function buildConfig(envData: z.infer<typeof envSchema>) {
     soroban: {
       poolSize: envData.SOROBAN_POOL_SIZE,
       poolTimeoutMs: envData.SOROBAN_POOL_TIMEOUT_MS,
+      timeoutMs: envData.SOROBAN_RPC_TIMEOUT_MS,
+      retryAttempts: envData.SOROBAN_RPC_RETRY_ATTEMPTS,
+    },
+
+    request: {
+      bodyLimit: envData.REQUEST_BODY_LIMIT,
+      timeoutMs: envData.REQUEST_TIMEOUT_MS,
     },
 
     rpcCircuitBreaker: {

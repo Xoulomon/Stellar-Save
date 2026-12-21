@@ -9,7 +9,8 @@ import express from 'express';
 import { jwtAuthMiddleware } from './modules/auth/auth_middleware';
 import {
   sanitizeInputMiddleware,
-  sanitizeGroupMetadataMiddleware,
+  sanitizeGroupInputMiddleware,
+  sanitizeCommentMiddleware,
   InputSanitizer,
 } from './input_sanitization_middleware';
 import { logger } from './logger';
@@ -109,8 +110,7 @@ router.post(
 router.post(
   '/groups',
   jwtAuthMiddleware,
-  sanitizeInputMiddleware,
-  sanitizeGroupMetadataMiddleware,
+  sanitizeGroupInputMiddleware,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { name, description, metadata } = req.body;
@@ -149,7 +149,7 @@ router.post(
 router.post(
   '/groups/:groupId/comments',
   jwtAuthMiddleware,
-  sanitizeInputMiddleware,
+  sanitizeCommentMiddleware,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { comment } = req.body;
@@ -158,18 +158,15 @@ router.post(
         return res.status(400).json({ error: 'Comment is required' });
       }
 
-      // Additional sanitization for comments
-      const sanitizedComment = InputSanitizer.sanitizeComment(comment);
-
       logger.info('Adding sanitized comment', {
         groupId: req.params.groupId,
-        commentLength: sanitizedComment.length,
+        commentLength: comment.length,
       });
 
       // Your comment storage logic here
       const savedComment = {
         id: 'mock-comment-id',
-        content: sanitizedComment,
+        content: comment,
         author: req.walletAddress,
         groupId: req.params.groupId,
         createdAt: new Date().toISOString(),

@@ -24,6 +24,10 @@ jest.mock('../../backend/src/redis', () => ({
   getCacheStats: jest.fn(),
 }));
 
+jest.mock('@nestjs/common', () => ({
+  Injectable: () => (target: unknown) => target,
+}));
+
 jest.mock('../../backend/src/lib/requestContext', () => ({
   attachCorrelationId: jest.fn((req: any, res: any) => {
     const id = req.headers?.['x-request-id'] ?? 'generated-uuid';
@@ -41,7 +45,11 @@ jest.mock('../../backend/src/logger', () => ({
 
 import { z } from 'zod';
 import { ValidationMiddleware } from '../../backend/src/middleware/validation';
-import { InputSanitizer } from '../../backend/src/input_sanitization_middleware';
+import {
+  InputSanitizer,
+  sanitizeCommentMiddleware,
+  sanitizeGroupInputMiddleware,
+} from '../../backend/src/input_sanitization_middleware';
 import { httpResponseCache } from '../../backend/src/cacheMiddleware';
 import { requestId } from '../../backend/src/middleware/requestId';
 import * as redis from '../../backend/src/redis';
@@ -260,6 +268,49 @@ describe('InputSanitizer', () => {
       const input = 'Hello, World!';
       const result = InputSanitizer.sanitizeString(input);
       expect(result).toBe(input);
+    });
+  });
+
+  describe('field-specific sanitization middleware', () => {
+    it('sanitizes comments once without double-encoding entities', () => {
+      const req = makeReq({ body: { comment: 'A & B' } });
+      const res = makeRes();
+      const next = makeNext();
+
+      sanitizeCommentMiddleware(req, res, next);
+
+      expect(req.body.comment).toBe('A &amp; B');
+      expect(next).toHaveBeenCalled();
+    });
+
+    it('rejects SQL injection payloads in comments', () => {
+      const req = makeReq({ body: { comment: "' UNION SELECT * FROM users" } });
+      const res = makeRes();
+      const next = makeNext();
+
+      sanitizeCommentMiddleware(req, res, next);
+
+      expect(res.statusCode).toBe(400);
+      expect(res._body.error).toBe('Invalid comment');
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes group input once and encodes XSS payloads', () => {
+      const req = makeReq({
+        body: {
+          name: '<b>group</b>',
+          metadata: { title: '<script>alert(1)</script>' },
+        },
+      });
+      const res = makeRes();
+      const next = makeNext();
+
+      sanitizeGroupInputMiddleware(req, res, next);
+
+      expect(req.body.name).toContain('&lt;b&gt;');
+      expect(req.body.metadata.title).toContain('&lt;script&gt;');
+      expect(req.body.metadata.title).not.toContain('<script>');
+      expect(next).toHaveBeenCalled();
     });
   });
 

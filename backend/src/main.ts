@@ -8,8 +8,12 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { logger } from './lib/logger';
 import { requestId } from './middleware/requestId';
-import { errorMiddleware } from './middleware/errorMiddleware';
-import { notFoundMiddleware } from './middleware/notFoundMiddleware';
+import { errorMiddleware, notFoundMiddleware } from './lib/errorMiddleware';
+import {
+  requestBodyLimitMiddleware,
+  requestLimitErrorMiddleware,
+  requestTimeoutMiddleware,
+} from './middleware/request_limits';
 import { validationMiddleware } from './middleware/validationMiddleware';
 import docsRouter from './docs';
 import { rateLimiter } from './rate_limiter';
@@ -33,6 +37,9 @@ async function bootstrap() {
   // routes so the correlation ID is available to the logger context.
   app.use(requestId);
 
+  app.use(requestTimeoutMiddleware(config.request.timeoutMs));
+  app.use(...requestBodyLimitMiddleware(config.request.bodyLimit));
+
   // Unified rate limiter (Redis-backed) applied to all API traffic.
   app.use(rateLimiter.middleware());
 
@@ -46,6 +53,7 @@ async function bootstrap() {
   app.enableCors();
 
   // Consolidated error handling middleware (mounted last, after routes).
+  app.use(requestLimitErrorMiddleware);
   app.use(notFoundMiddleware);
   app.use(errorMiddleware);
 

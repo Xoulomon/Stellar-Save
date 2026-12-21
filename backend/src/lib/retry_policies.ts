@@ -15,6 +15,7 @@ export const rpcRetryPolicy: RetryOptions = {
       const msg = error.message.toLowerCase();
       return (
         msg.includes('timeout') ||
+        msg.includes('timed out') ||
         msg.includes('econnrefused') ||
         msg.includes('fetch failed') ||
         msg.includes('500') ||
