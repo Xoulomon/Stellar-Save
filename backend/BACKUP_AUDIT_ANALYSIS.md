@@ -269,3 +269,17 @@ drill.start();
 3. **Testing**: Verify restore drill still works end-to-end
 4. **Integration**: Update startup code to use orchestrator
 5. **Migration**: Gradual deprecation of direct service instantiation
+
+## Issue #2240 usage audit
+
+`backup_monitor.ts` is active application code, not a dead operations script:
+
+- `BackupModule` provides and exports `BackupMonitor`.
+- `BackupOrchestrator` invokes `runChecks()` on its monitoring timer.
+- `/backup/alerts` routes read and acknowledge monitor-generated alerts.
+- Backup tests exercise health checks, stale backup detection, and alert delivery.
+
+The monitor therefore remains in the backend. Moving it to `scripts/` would
+remove the alert API contract and leave the orchestrator without a monitor
+implementation. Operations-only concerns should be extracted separately only
+after the API alert contract has a replacement.
