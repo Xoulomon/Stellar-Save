@@ -39,6 +39,13 @@ export default tseslint.config(
                 'Use the VITE_USE_MOCKS flag and a dynamic import inside the ' +
                 'API utility instead.',
             },
+            {
+              group: ['../../../**'],
+              message:
+                'Deep relative imports (three or more levels up) are not allowed. ' +
+                'Use a path alias instead: @/ for src/, @shared-utils for ' +
+                'packages/shared-utils/src, or @events-schema for the generated event types.',
+            },
           ],
         },
       ],

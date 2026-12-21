@@ -14,6 +14,7 @@ import {
 
 import type { RateLimiterOptions } from './rate_limiter';
 import type { Request, Response, NextFunction } from 'express';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 
 export function createAnalyticsCacheMiddleware(ttlSeconds: number = CACHE_TTL_SECONDS.ANALYTICS_HTTP_RESPONSE) {
@@ -61,11 +62,11 @@ export function createAnalyticsCacheMiddleware(ttlSeconds: number = CACHE_TTL_SE
 export function createAnalyticsRateLimiter() {
   const options: RateLimiterOptions = {
     ipPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 300, // 300 requests per minute for IPs
     },
     userPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 600, // 600 requests per minute for authenticated users
     },
   };
@@ -80,11 +81,11 @@ export function createAnalyticsRateLimiter() {
 export function createAnalyticsWriteRateLimiter() {
   const options: RateLimiterOptions = {
     ipPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 50, // 50 write requests per minute for IPs
     },
     userPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 100, // 100 write requests per minute for authenticated users
     },
   };

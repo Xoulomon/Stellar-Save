@@ -45,7 +45,7 @@ const JoinViaInvite: React.FC = () => {
     setError(null);
 
     try {
-      // TODO: replace with real contract call once contractClient is wired up
+      // TODO(#2306): replace with real contract call once contractClient is wired up
       // The invite code should be decoded to get the actual groupId
       // await joinGroup({ inviteCode, member: activeAddress });
       await new Promise((resolve) => setTimeout(resolve, 1500));

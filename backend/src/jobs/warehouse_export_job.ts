@@ -15,6 +15,7 @@ import { jobRetryPolicy } from '../lib/retry_policies';
 import { runInTransaction } from '../lib/transactions';
 import { JobQueue, type JobQueueOptions } from '../lib/job_queue';
 import { WarehouseHandler } from './handlers/warehouse.handler';
+import { MS_PER_HOUR } from '../lib/time-units';
 
 let queue: JobQueue | null = null;
 let running = false;
@@ -45,7 +46,7 @@ export function startWarehouseExportJob(opts: {
   alertWebhook?: string;
 }): void {
   const bucket = opts.bucket || config.backup.bucket;
-  const intervalMs = opts.intervalMs ?? 60 * 60 * 1000;
+  const intervalMs = opts.intervalMs ?? MS_PER_HOUR;
 
   const s3 = new S3Client({ region: opts.region || config.aws.region });
   const handler = new WarehouseHandler({

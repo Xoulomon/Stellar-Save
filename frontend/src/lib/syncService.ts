@@ -201,7 +201,7 @@ async function replayQueue(): Promise<void> {
  * Methods awaiting implementation: contribution, join_group, create_group, update_group
  */
 export async function contractInvoker(method: SyncQueueItem['type'], _args: unknown): Promise<void> {
-  // TODO: Replace with real Soroban contract call per method when integrated.
+  // TODO(#2306): Replace with real Soroban contract call per method when integrated.
   // Each method below maps to a contract entrypoint; keep this single location
   // for the stub so integration happens in one place.
   throw new Error(`Contract method not yet implemented: ${method}`);

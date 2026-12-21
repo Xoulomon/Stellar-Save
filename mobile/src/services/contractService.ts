@@ -145,14 +145,14 @@ export async function listGroups(): Promise<Group[]> {
     // Return an empty list when no contract is configured (test / CI environments).
     return [];
   }
-  // TODO: replace with SorobanRPC contract.call('list_groups') once deployed
+  // TODO(#2306): replace with SorobanRPC contract.call('list_groups') once deployed
   throw new ContractError(null, 'listGroups requires a configured CONTRACT_ID');
 }
 
 export async function getGroup(groupId: string): Promise<Group | null> {
   if (MAESTRO_TEST_MODE) return getMaestroGroup(groupId);
   if (!CONTRACT_ID) return null;
-  // TODO: replace with SorobanRPC contract.call('get_group', groupId)
+  // TODO(#2306): replace with SorobanRPC contract.call('get_group', groupId)
   throw new ContractError(null, 'getGroup requires a configured CONTRACT_ID');
 }
 

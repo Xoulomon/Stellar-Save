@@ -12,4 +12,4 @@ Checklist
 Tooling
 - Consider using `prisma migrate status` or `diesel` equivalents depending on migration tool.
 
-TODO: remove orphaned files after review.
+TODO(#2306): remove orphaned files after review.

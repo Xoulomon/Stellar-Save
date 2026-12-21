@@ -19,7 +19,8 @@
     "types": ["vite/client", "vitest/globals"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@events-schema/*": ["../packages/events-schema/generated/*"]
     }
   },
   "include": ["src"]

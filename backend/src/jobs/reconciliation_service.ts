@@ -4,6 +4,7 @@ import { metrics } from '../metrics';
 import { jobRetryPolicy, RetryPolicy } from '../lib/retry_policies';
 import { config } from '../config';
 import { runInTransaction } from '../lib/transaction';
+import { MS_PER_MINUTE } from '../lib/time-units';
 
 /**
  * Common background-job abstraction.
@@ -75,8 +76,8 @@ export interface JobRunnerOptions {
   deadLetterStore?: DeadLetterStore;
 }
 
-const DEFAULT_LOCK_TTL_MS = 5 * 60 * 1000;
-const DEFAULT_IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
+const DEFAULT_LOCK_TTL_MS = 5 * MS_PER_MINUTE;
+const DEFAULT_IDEMPOTENCY_WINDOW_MS = 5 * MS_PER_MINUTE;
 
 /**
  * Runs registered jobs on their schedules, guaranteeing that at most one

@@ -11,6 +11,7 @@
 import { config } from '../config';
 import { runInTransaction } from '../utils/transaction';
 import type { PrismaClient } from '@prisma/client';
+import { MS_PER_HOUR, MS_PER_MINUTE } from '../lib/time-units';
 
 export interface ReminderSchedulerDeps {
   prisma: PrismaClient;
@@ -187,7 +188,7 @@ export function adjustTimeForTimezone(baseDate: Date, targetTime: string, timezo
     const lM = Number(localParts.find((p) => p.type === 'minute')?.value);
 
     const diffMinutes = lH * 60 + lM - (targetH * 60 + targetM);
-    return new Date(utcTestDate.getTime() - diffMinutes * 60 * 1000);
+    return new Date(utcTestDate.getTime() - diffMinutes * MS_PER_MINUTE);
   } catch {
     // Fallback if timezone string is invalid
     const result = new Date(baseDate);
@@ -214,7 +215,7 @@ export function calculateReminderSchedules(options: ScheduleReminderOptions): Sc
 
   for (const leadHours of leadHoursList) {
     const windowName = `${leadHours}h`;
-    let scheduledTime = new Date(deadline.getTime() - leadHours * 60 * 60 * 1000);
+    let scheduledTime = new Date(deadline.getTime() - leadHours * MS_PER_HOUR);
 
     // Override with custom preferred time of day if set
     if (preferences?.preferredTimeOfDay) {

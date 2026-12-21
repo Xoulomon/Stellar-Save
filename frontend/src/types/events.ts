@@ -37,8 +37,8 @@ export type {
   FeePaidEvent,
   RefundIssuedEvent,
   MemberReferredEvent,
-} from '../../../packages/events-schema/generated/events';
-export { CONTRACT_EVENT_TOPICS } from '../../../packages/events-schema/generated/events';
+} from '@events-schema/events';
+export { CONTRACT_EVENT_TOPICS } from '@events-schema/events';
 
 // Legacy alias kept for backward compatibility
 export type AppEvent = ContractEvent;
@@ -47,7 +47,7 @@ export type EventType = ContractEventTopic;
 import type {
   ContractEvent,
   ContractEventTopic,
-} from '../../../packages/events-schema/generated/events';
+} from '@events-schema/events';
 
 export interface EventFilter {
   types?: ContractEventTopic[];

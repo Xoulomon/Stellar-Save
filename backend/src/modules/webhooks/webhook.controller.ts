@@ -9,7 +9,7 @@ export class WebhookController {
 
   @Post()
   async registerWebhook(@Body() body: { url: string; events: string[]; secret?: string }) {
-    const userId = 'temp-user-id'; // TODO: Replace with real auth later
+    const userId = 'temp-user-id'; // TODO(#2306): Replace with real auth later
     return this.webhookService.registerWebhook(userId, body);
   }
 

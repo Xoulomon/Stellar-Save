@@ -3,12 +3,13 @@ import { logger } from './logger';
 import * as redis from './redis';
 
 import type { PrismaClient } from './generated/prisma/client';
+import { MS_PER_DAY } from './lib/time-units';
 
 export class AnalyticsAggregator {
   private prisma: PrismaClient;
   private analyticsService: AnalyticsService;
   private aggregationInterval: ReturnType<typeof setInterval> | null = null;
-  private aggregationIntervalMs = 24 * 60 * 60 * 1000; // 24 hours by default
+  private aggregationIntervalMs = MS_PER_DAY; // 24 hours by default
 
   constructor(prisma: PrismaClient, intervalMs?: number, analyticsService?: AnalyticsService) {
     this.prisma = prisma;

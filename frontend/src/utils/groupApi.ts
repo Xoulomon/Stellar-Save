@@ -1,6 +1,6 @@
 /**
  * API utilities for group operations.
- * TODO: replace stubs with actual Soroban contract invocations.
+ * TODO(#2306): replace stubs with actual Soroban contract invocations.
  *
  * Mock data is loaded lazily only when VITE_USE_MOCKS=true.  In production
  * the mocks/ module is never imported and will be tree-shaken from the bundle.
@@ -35,7 +35,7 @@ export interface GroupData {
 
 export async function createGroup(data: GroupData): Promise<string> {
   void data;
-  // TODO: replace with Soroban contract invocation
+  // TODO(#2306): replace with Soroban contract invocation
   return Promise.resolve('');
 }
 
@@ -92,7 +92,7 @@ export async function fetchGroups(filters?: Partial<GroupFilters>): Promise<Publ
     return MOCK_GROUPS;
   }
 
-  // TODO: replace with actual Soroban/Horizon contract invocation
+  // TODO(#2306): replace with actual Soroban/Horizon contract invocation
   return [];
 }
 

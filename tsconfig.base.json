@@ -8,6 +8,7 @@
   //   @/*  -> src/*   (frontend, mobile: resolve from workspace src root)
   //   ~/*  -> src/*   (backend: same, avoids Vite import.meta.env collision)
   //   #/*  -> src/*   (packages/*: library-internal alias)
+  //   @events-schema/* -> packages/events-schema/generated/*   (frontend: generated event types)
   "compilerOptions": {
     "strict": true,
     "esModuleInterop": true,

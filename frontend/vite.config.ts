@@ -28,6 +28,10 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       // Allow imports like: import { formatAmount } from '@shared-utils/formatting'
       '@shared-utils': fileURLToPath(new URL('../packages/shared-utils/src', import.meta.url)),
+      // Generated contract event types: import { ... } from '@events-schema/events'
+      '@events-schema': fileURLToPath(
+        new URL('../packages/events-schema/generated', import.meta.url),
+      ),
     },
   },
   plugins: [

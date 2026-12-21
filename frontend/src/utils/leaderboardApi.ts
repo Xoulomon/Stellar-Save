@@ -55,7 +55,6 @@ const HORIZON_URLS: Record<string, string> = {
  *   without contract-level event indexing (tracked in the roadmap).
  * - On-time rate and streak require per-group cycle data; the current
  *   implementation approximates these from payment frequency.
- * - This replaces the previous mock-only TODO at leaderboardApi.ts:294.
  */
 export class HorizonLeaderboardSource implements LeaderboardSource {
   private readonly horizonUrl: string;

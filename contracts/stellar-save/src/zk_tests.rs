@@ -16,7 +16,7 @@
 //!   ZK-003 → test_gas_cost_within_acceptable_bounds
 //!   ZK-004 → test_all_zero_public_inputs_rejected
 //!   ZK-005 → test_truncated_proof_rejected
-//!   ZK-006 → test_cross_group_proof_rejected  (TODO: requires cross-group binding logic)
+//!   ZK-006 → test_cross_group_proof_rejected  (TODO(#2306): requires cross-group binding logic)
 //!   ZK-007 → see constants.rs for circuit constant alignment
 
 #[cfg(test)]
@@ -381,7 +381,7 @@ mod tests {
     /// the expected cost bounds and serves as a regression sentinel — it will need
     /// to be re-evaluated when the verifier is replaced with a full ZK system.
     ///
-    /// TODO: Enable numeric budget assertions once `soroban-sdk` exposes a stable
+    /// TODO(#2306): Enable numeric budget assertions once `soroban-sdk` exposes a stable
     /// `metered_call()` or `budget().cpu_instruction_count()` API for tests.
     #[test]
     fn test_gas_cost_within_acceptable_bounds() {
