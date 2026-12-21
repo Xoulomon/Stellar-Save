@@ -17,7 +17,7 @@
 #![cfg(test)]
 
 use soroban_sdk::{
-    testutils::Address as _,
+    testutils::{Address as _, Ledger as _},
     token::StellarAssetClient,
     Address, Env, String,
 };
