@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useQueueAction } from '../useQueueAction';
 import { useSyncStatus } from '../useSyncStatus';
 
-import type { ConnectionStatus, SyncStatus } from '../../../lib/syncService';
+import type { ConnectionStatus, SyncStatus } from '@/lib/syncService';
 
 // In-memory fake queue shared between the mocked syncService and db modules,
 // so queueing via useQueueAction and flushing via useSyncStatus exercise the
@@ -12,7 +12,7 @@ import type { ConnectionStatus, SyncStatus } from '../../../lib/syncService';
 let queue: string[] = [];
 let syncStatusCallback: ((status: SyncStatus) => void) | null = null;
 
-vi.mock('../../../lib/syncService', () => ({
+vi.mock('@/lib/syncService', () => ({
   queueAction: vi.fn(async (type: string) => {
     const id = `${type}_${queue.length + 1}`;
     queue.push(id);

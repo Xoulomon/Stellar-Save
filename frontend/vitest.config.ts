@@ -10,6 +10,7 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
       // Shared utilities package alias — mirrors vite.config.ts
       '@shared-utils': path.resolve(__dirname, '../packages/shared-utils/src'),
+      '@events-schema': path.resolve(__dirname, '../packages/events-schema/generated'),
       '@creit.tech/stellar-wallets-kit/modules/freighter': path.resolve(
         __dirname,
         'node_modules/@creit.tech/stellar-wallets-kit/esm/sdk/modules/freighter.module.js',

@@ -13,7 +13,8 @@
     "moduleResolution": "bundler",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@events-schema/*": ["../packages/events-schema/generated/*"]
     },
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
