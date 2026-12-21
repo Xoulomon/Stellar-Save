@@ -165,6 +165,10 @@ describe('formatAddress', () => {
     expect(formatAddress(ADDR, { prefixChars: 4, suffixChars: 6 })).toBe('GAAZ...U6VJ6Q');
   });
 
+  it('uses a custom ellipsis when provided', () => {
+    expect(formatAddress(ADDR, { ellipsis: '…' })).toBe('GAAZI4…VJ6Q');
+  });
+
   it('returns address as-is when shorter than prefix + suffix', () => {
     expect(formatAddress('GABC', { prefixChars: 4, suffixChars: 4 })).toBe('GABC');
   });

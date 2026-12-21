@@ -149,6 +149,8 @@ export interface FormatAddressOptions {
   prefixChars?: number;
   /** Characters to keep at the end. Defaults to 4. */
   suffixChars?: number;
+  /** Separator placed between prefix and suffix. Defaults to "...". */
+  ellipsis?: string;
 }
 
 /**
@@ -160,8 +162,8 @@ export interface FormatAddressOptions {
  */
 export function formatAddress(
   address: string,
-  { prefixChars = 6, suffixChars = 4 }: FormatAddressOptions = {},
+  { prefixChars = 6, suffixChars = 4, ellipsis = '...' }: FormatAddressOptions = {},
 ): string {
   if (!address || address.length <= prefixChars + suffixChars) return address;
-  return `${address.slice(0, prefixChars)}...${address.slice(-suffixChars)}`;
+  return `${address.slice(0, prefixChars)}${ellipsis}${address.slice(-suffixChars)}`;
 }
