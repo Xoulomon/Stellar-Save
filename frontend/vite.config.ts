@@ -37,6 +37,12 @@ export default defineConfig({
       ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, brotliSize: true })]
       : []),
   ],
+  // Strip console.log/debug/info calls from production bundles (the logger
+  // already gates these at runtime; this guarantees no stray output in builds).
+  esbuild:
+    process.env.NODE_ENV === 'production'
+      ? { pure: ['console.log', 'console.debug', 'console.info'] }
+      : {},
   server: {
     headers: {
       'Content-Security-Policy': CSP,

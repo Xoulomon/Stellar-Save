@@ -5,7 +5,7 @@
  * The SW must live at the root so it can control all app pages.
  */
 
-import { logger } from '../utils/logger';
+import { logger } from '../lib/logger';
 
 let swRegistration: ServiceWorkerRegistration | null = null;
 
@@ -15,7 +15,7 @@ let swRegistration: ServiceWorkerRegistration | null = null;
  */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!('serviceWorker' in navigator)) {
-    console.warn('[SW] Service Workers not supported in this browser.');
+    logger.warn('[SW] Service Workers not supported in this browser.');
     return null;
   }
 
@@ -52,7 +52,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 
     return swRegistration;
   } catch (err) {
-    console.error('[SW] Registration failed:', err);
+    logger.error('[SW] Registration failed:', err);
     return null;
   }
 }
@@ -67,7 +67,7 @@ export async function postToServiceWorker(message: Record<string, unknown>): Pro
 
   const sw = reg.active ?? reg.waiting ?? reg.installing;
   if (!sw) {
-    console.warn('[SW] No active service worker to post message to.');
+    logger.warn('[SW] No active service worker to post message to.');
     return;
   }
 

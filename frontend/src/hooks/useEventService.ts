@@ -8,6 +8,7 @@
 import  { useEffect, useCallback } from 'react';
 
 import { EventService, type AppEvent, type EventType } from '../lib';
+import { logger } from '../lib/logger';
 
 export interface UseEventServiceReturn {
   /** Service instance */
@@ -46,7 +47,7 @@ export function useEventService(): UseEventServiceReturn {
 
   // Auto-start on mount
   useEffect(() => {
-    start().catch(console.error);
+    start().catch((err) => logger.error('Unhandled async error:', err));
 
     return () => {
       stop();

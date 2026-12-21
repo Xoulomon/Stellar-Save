@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 
 import { useIsOnline } from './offline';
 import { getCachedGroupsListWithStatus, cacheGroupsList } from '../lib/db';
+import { logger } from '../lib/logger';
 import { fetchGroups } from '../utils/groupApi';
 
 import type { GroupFilters, PublicGroup } from '../types/group';
@@ -35,7 +36,7 @@ export function useOfflineGroupsCache(): UseOfflineGroupsCacheReturn {
           setFromCache(false);
           return groups;
         } catch (err) {
-          console.warn('[useOfflineGroupsCache] Network fetch failed, falling back to cache', err);
+          logger.warn('[useOfflineGroupsCache] Network fetch failed, falling back to cache', err);
         }
       }
 

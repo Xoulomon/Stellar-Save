@@ -1,3 +1,5 @@
+import { logger } from '../lib/logger';
+
 /**
  * notificationPermission.ts
  *
@@ -23,7 +25,7 @@ export function getNotificationPermission(): NotificationPermissionStatus {
  */
 export async function requestNotificationPermission(): Promise<NotificationPermissionStatus> {
   if (!('Notification' in window)) {
-    console.warn('[Notifications] Web Notifications API not supported in this browser.');
+    logger.warn('[Notifications] Web Notifications API not supported in this browser.');
     return 'unsupported';
   }
 
@@ -36,7 +38,7 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
     const result = await Notification.requestPermission();
     return result as NotificationPermissionStatus;
   } catch (err) {
-    console.error('[Notifications] Permission request failed:', err);
+    logger.error('[Notifications] Permission request failed:', err);
     return 'denied';
   }
 }

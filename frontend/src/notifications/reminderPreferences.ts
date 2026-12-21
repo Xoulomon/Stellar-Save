@@ -1,3 +1,5 @@
+import { logger } from '../lib/logger';
+
 /**
  * reminderPreferences.ts
  *
@@ -56,7 +58,7 @@ export function getReminderPreferences(): ReminderPreferences {
       },
     };
   } catch (error) {
-    console.warn('Failed to parse reminder preferences:', error);
+    logger.warn('Failed to parse reminder preferences:', error);
     return DEFAULT_PREFERENCES;
   }
 }
@@ -70,7 +72,7 @@ export function setReminderPreferences(preferences: ReminderPreferences): void {
     // Dispatch custom event for other parts of app to react to changes
     window.dispatchEvent(new CustomEvent('reminder-preferences-changed', { detail: preferences }));
   } catch (error) {
-    console.error('Failed to save reminder preferences:', error);
+    logger.error('Failed to save reminder preferences:', error);
   }
 }
 

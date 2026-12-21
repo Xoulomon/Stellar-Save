@@ -19,6 +19,12 @@ export default tseslint.config(
       globals: globals.browser,
     },
     rules: {
+      // All frontend output must go through `src/lib/logger.ts`, which gates
+      // debug/info in production and redacts sensitive values. Direct console
+      // calls (including warn/error) are therefore forbidden.
+      // Options must be explicit: a severity-only override would inherit the base
+      // `allow: ['warn','error']`. (`allow` needs >=1 entry; `assert` is not used.)
+      'no-console': ['error', { allow: ['assert'] }],
       // Prevent mock/fixture data from being imported in production modules.
       // Only test files (*.test.ts/tsx) and files inside src/mocks/ itself
       // are allowed to import from src/mocks/.
@@ -38,11 +44,17 @@ export default tseslint.config(
       ],
     },
   },
+  // Test harnesses and e2e scripts may print directly.
+  {
+    files: ['src/test/**', 'src/mocks/**', 'scripts/**', 'e2e/**'],
+    rules: { 'no-console': 'off' },
+  },
   // Relax the restriction inside test files and the mocks directory itself
   {
     files: ['**/*.test.{ts,tsx}', '**/mocks/**'],
     rules: {
       'no-restricted-imports': 'off',
+      'no-console': 'off',
     },
   },
   // Static accessibility checks.
