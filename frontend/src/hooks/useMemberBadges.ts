@@ -112,7 +112,7 @@ function mockBadgesForAddress(address: string): MemberBadge[] {
  * @param address - Stellar wallet address to query badges for
  */
 export function useMemberBadges(address: string | undefined): UseMemberBadgesReturn {
-  // TODO: Replace with a real contract call:
+  // TODO(#2306): Replace with a real contract call:
   //   client.get_member_badges({ member: address }).then(mapContractBadges)
   const { data, isLoading, error, refetch } = useAsyncData<MemberBadge[]>(
     () =>

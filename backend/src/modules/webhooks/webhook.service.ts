@@ -36,7 +36,7 @@ export class WebhookService {
   async registerWebhook(userId: string, data: { url: string; events: string[]; secret?: string }) {
     const secret = data.secret || crypto.randomBytes(32).toString('hex');
 
-    // TODO: Add Prisma later
+    // TODO(#2306): Add Prisma later
     logger.info(`Webhook registered for user ${userId}: ${data.url}`);
     return { id: 'temp-webhook-id', ...data, secret };
   }
@@ -53,6 +53,6 @@ export class WebhookService {
 
   async dispatchEvent(event: string, payload: Record<string, unknown>) {
     logger.info(`Event dispatched: ${event}`, payload);
-    // TODO: Implement real logic with Prisma later
+    // TODO(#2306): Implement real logic with Prisma later
   }
 }

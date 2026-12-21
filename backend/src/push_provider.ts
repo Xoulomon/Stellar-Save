@@ -78,7 +78,7 @@ export class FirebasePushProvider implements PushProvider {
   ) {}
 
   async send(deviceToken: string, payload: PushPayload): Promise<string> {
-    // TODO: integrate Firebase Admin SDK when credentials are provisioned.
+    // TODO(#2306): integrate Firebase Admin SDK when credentials are provisioned.
     this.log.info('Firebase message would be sent', { deviceToken, payload });
     return generateMessageId('firebase');
   }
@@ -102,7 +102,7 @@ export class OneSignalPushProvider implements PushProvider {
   ) {}
 
   async send(deviceToken: string, payload: PushPayload): Promise<string> {
-    // TODO: integrate OneSignal REST API when credentials are provisioned.
+    // TODO(#2306): integrate OneSignal REST API when credentials are provisioned.
     this.log.info('OneSignal message would be sent', { deviceToken, payload });
     return generateMessageId('onesignal');
   }

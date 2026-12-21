@@ -58,7 +58,7 @@ export class FirebasePushProvider implements PushProvider {
     _data?: Record<string, string>
   ): Promise<string> {
     try {
-      // TODO: integrate Firebase Admin SDK when credentials are provisioned.
+      // TODO(#2306): integrate Firebase Admin SDK when credentials are provisioned.
       logger.info('Firebase notification prepared', {
         deviceToken: deviceToken.substring(0, 20) + '...',
         title,
@@ -202,7 +202,7 @@ export class OneSignalPushProvider implements PushProvider {
     _data?: Record<string, string>
   ): Promise<string> {
     try {
-      // TODO: integrate OneSignal SDK when credentials are provisioned. The
+      // TODO(#2306): integrate OneSignal SDK when credentials are provisioned. The
       // request payload (app_id, include_external_user_ids, headings,
       // contents, data, delivery_delay, priority) will be built here once
       // the real API call replaces the mock response below.
