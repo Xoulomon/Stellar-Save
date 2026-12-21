@@ -93,6 +93,8 @@ pub mod templates;
 #[cfg(test)]
 pub mod test_utils;
 #[cfg(test)]
+mod cei_tests;
+#[cfg(test)]
 mod escrow_property_tests;
 // mod merge_tests;
 // mod migration_matrix_tests;
