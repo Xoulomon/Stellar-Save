@@ -4,6 +4,7 @@ import { config } from './config';
 import { logger } from './logger';
 import { prisma } from './prisma_client';
 import { runInTransaction } from './transaction';
+import { MS_PER_DAY, MS_PER_HOUR } from './lib/time-units';
 
 export const API_KEY_PREFIX = 'ss_';
 export const KEY_HASH_ALGORITHM = 'sha256';
@@ -98,7 +99,7 @@ export class ApiKeyService {
     const rateLimit = DEFAULT_RATE_LIMITS[tier] ?? DEFAULT_RATE_LIMITS.free;
     const defaultExpiryDays = config.apiKeyDefaultExpiryDays;
     const expiresAt =
-      defaultExpiryDays > 0 ? new Date(Date.now() + defaultExpiryDays * 24 * 60 * 60 * 1000) : undefined;
+      defaultExpiryDays > 0 ? new Date(Date.now() + defaultExpiryDays * MS_PER_DAY) : undefined;
 
     const apiKey: ApiKeyInfo = await this.transaction(async (tx) => {
       const created: ApiKeyInfo = await tx.apiKey.create({
@@ -270,7 +271,7 @@ export class ApiKeyService {
     requestsByMethod: Record<string, number>;
     totalRequests: number;
   }> {
-    const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000);
+    const since = new Date(Date.now() - hoursBack * MS_PER_HOUR);
     const usage: Array<{ method: string; statusCode: number; _count: { id: number } }> =
       await this.db.apiKeyUsage.groupBy({
         by: ['method', 'statusCode'],

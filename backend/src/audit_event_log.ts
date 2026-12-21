@@ -41,6 +41,7 @@ import { prisma } from './prisma_client';
 
 import type { AuthenticatedRequest } from './modules/auth/auth_middleware';
 import type { Request, Response, NextFunction} from 'express';
+import { MS_PER_HOUR } from './lib/time-units';
 
 // ── Prometheus metrics ────────────────────────────────────────────────────────
 
@@ -281,7 +282,7 @@ export class AuditEventLog {
    * Runs every `intervalMs` milliseconds (default: configured audit verify interval).
    */
   static startVerificationJob(
-    intervalMs = config.auditVerifyIntervalMs ?? 60 * 60 * 1000
+    intervalMs = config.auditVerifyIntervalMs ?? MS_PER_HOUR
   ): NodeJS.Timeout {
     logger.info('[AuditEventLog] Integrity verification job started', { intervalMs });
 

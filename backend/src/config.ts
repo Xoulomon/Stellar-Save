@@ -18,6 +18,7 @@
 import { Injectable, InjectionToken, Provider } from '@nestjs/common';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { MS_PER_DAY, MS_PER_MINUTE } from './lib/time-units';
 
 dotenv.config();
 
@@ -101,12 +102,12 @@ const envSchema = z.object({
   BACKUP_DRILL_INTERVAL_MS: z
     .string()
     .regex(/^\d+$/)
-    .default(String(24 * 60 * 60 * 1000))
+    .default(String(MS_PER_DAY))
     .transform(Number),
   BACKUP_DRILL_MAX_DURATION_MS: z
     .string()
     .regex(/^\d+$/)
-    .default(String(5 * 60 * 1000))
+    .default(String(5 * MS_PER_MINUTE))
     .transform(Number),
 
   // ── AWS ───────────────────────────────────────────────────────────────────

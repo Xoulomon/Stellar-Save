@@ -18,6 +18,7 @@ import {
 
 import { config, updateConfigSecret } from './config';
 import { logger } from './logger';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 // NOTE: All environment access is centralized in ./config (validated at startup).
 // This service must never read process.env directly; it consumes the validated
@@ -57,7 +58,7 @@ export interface SecretsManagerServiceDeps {
 export class SecretsManagerService {
   private client: SecretsManagerClient;
   private cache: Map<string, { value: string; expiry: number }> = new Map();
-  private readonly CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+  private readonly CACHE_TTL_MS = 5 * MS_PER_MINUTE; // 5 minutes
   private readonly log: NonNullable<SecretsManagerServiceDeps['logger']>;
 
   constructor(deps?: SecretsManagerServiceDeps) {

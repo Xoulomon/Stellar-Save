@@ -36,6 +36,7 @@ import { circuitBreakerFallbacksTotal, cacheStaleReadsTotal } from './metrics';
 import { registry } from './metrics';
 import { prisma } from './prisma_client';
 import { withRetry, type RetryPolicy } from './lib/retry_policies';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 // ── Prometheus metrics ─────────────────────────────────────────────────────
 
@@ -92,7 +93,7 @@ export interface ReconciliationConfig {
 const DEFAULT_CONFIG: ReconciliationConfig = {
   sampleSize: 50,
   driftThreshold: 3,
-  intervalMs: 15 * 60 * 1000,
+  intervalMs: 15 * MS_PER_MINUTE,
   contractId: config.indexer.contractId,
   retryPolicy: {
     maxAttempts: 3,

@@ -1,6 +1,7 @@
 import { logger } from './logger';
 import { prisma } from './prisma_client';
 import { runInTransaction } from './transaction';
+import { MS_PER_DAY } from './lib/time-units';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mobileDeviceToken model is pending Prisma migration; not yet in generated client
 type DbClient = any;
@@ -65,7 +66,7 @@ export class DeviceTokenService {
   }
 
   async pruneExpiredTokens(): Promise<void> {
-    const cutoff = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+    const cutoff = new Date(Date.now() - 365 * MS_PER_DAY);
     const result: { count: number } = await runInTransaction(this.db, async (tx) => {
       return tx.mobileDeviceToken.deleteMany({
         where: { OR: [{ isValid: false }, { createdAt: { lt: cutoff } }] },

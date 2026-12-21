@@ -50,6 +50,7 @@ import { AuditEventLog } from './audit_event_log';
 import { config } from './config';
 import { logger } from './logger';
 import { runInTransaction } from './db';
+import { MS_PER_DAY, MS_PER_HOUR } from './lib/time-units';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -95,9 +96,9 @@ export type KeyMaterialLoader = (keyType: KeyType) => Promise<string | null> | s
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1_000;
-const TWENTY_FOUR_H_MS = 24 * 60 * 60 * 1_000;
-const DAY_MS = 24 * 60 * 60 * 1_000;
+const THIRTY_DAYS_MS = 30 * MS_PER_DAY;
+const TWENTY_FOUR_H_MS = MS_PER_DAY;
+const DAY_MS = MS_PER_DAY;
 
 const DEFAULT_POLICIES: Record<KeyType, RotationPolicy> = {
   jwt: {
@@ -425,7 +426,7 @@ let schedulerHandle: NodeJS.Timeout | null = null;
  * has exceeded its rotation policy interval and rotates if so.
  */
 export function startRotationScheduler(
-  checkIntervalMs = config.keyRotationCheckIntervalMs ?? 60 * 60 * 1_000
+  checkIntervalMs = config.keyRotationCheckIntervalMs ?? MS_PER_HOUR
 ): void {
   if (schedulerHandle) return;
 

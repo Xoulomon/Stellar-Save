@@ -6,6 +6,7 @@ import { logger } from './logger';
 
 import type { BackupService } from './backup_service';
 import type { BackupAlert } from './models';
+import { MS_PER_HOUR, MS_PER_MINUTE } from './lib/time-units';
 
 
 export interface MonitorConfig {
@@ -15,8 +16,8 @@ export interface MonitorConfig {
 }
 
 const DEFAULT_CONFIG: MonitorConfig = {
-  maxBackupAgeMs: 25 * 60 * 60 * 1000,
-  checkIntervalMs: 30 * 60 * 1000,
+  maxBackupAgeMs: 25 * MS_PER_HOUR,
+  checkIntervalMs: 30 * MS_PER_MINUTE,
   alertWebhookUrl: config.backupAlertWebhookUrl,
 };
 

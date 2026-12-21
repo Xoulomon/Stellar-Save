@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 export interface RateLimitPolicy {
   windowMs: number;
@@ -200,7 +201,7 @@ function sendRateLimited(res: Response, result: RateLimitResult, body: Record<st
 }
 
 // 15-minute window constants
-const WINDOW_15_MIN = 15 * 60 * 1000;
+const WINDOW_15_MIN = 15 * MS_PER_MINUTE;
 
 /**
  * Sliding-window rate limiter.
