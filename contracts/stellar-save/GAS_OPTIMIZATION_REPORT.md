@@ -532,3 +532,46 @@ Measured with `env.cost_estimate().resources()` right after
 The test fails if `create_group` writes more than 6 entries or 2,000 bytes.
 Because the new helper only adds an `extend_ttl` host call and writes no extra
 entries, the write footprint is unchanged by this issue.
+
+## CPU / memory cost of the contribution path (Issue #2251)
+
+Measured by `resource_cost_tests.rs` with the Soroban budget tracker
+(`env.cost_estimate().budget()`), one call per measurement in the contract
+frame, 3-member active group. Run
+`cargo test -p stellar-save --lib resource_cost_tests -- --nocapture` to print
+the `MEASURE` lines.
+
+| Call | Metric | Before | After | Change |
+|---|---|---|---|---|
+| `contribute` | CPU instructions | 574,144 | 574,714 | +0.1% (noise) |
+| `contribute` | memory bytes | 103,402 | 103,402 | 0 |
+| `contribute_batch` (3 cycles) | CPU instructions | 991,848 | 937,328 | **-5.5%** |
+| `contribute_batch` (3 cycles) | memory bytes | 181,884 | 173,254 | **-4.7%** |
+
+### What changed
+
+* `contribute_batch` read and rewrote the group balance counter once per cycle.
+  It now writes the per-cycle records and adds the whole batch to the balance
+  with one read and one write (`add_to_group_balance`). A batch of N cycles
+  saves N-1 persistent reads and N-1 writes. The saving grows with N.
+* `record_contribution` built the contribution key twice (and cloned the member
+  address twice); the key is now built once and passed down.
+* `contribute` read the ledger timestamp twice; it now reuses the first read.
+
+The last two have no measurable effect on `contribute` in the budget numbers
+above; they remove redundant work but the dominant cost is the token transfer
+and the storage writes, which the contract needs. They are kept because they
+are free and shrink the diff to nothing risky, not because they are a win.
+
+### Behavior guard
+
+`contribute_batch_keeps_balance_and_cycle_totals_consistent` asserts the
+balance counter, per-cycle totals/counts and the contributor's token balance
+match what three single contributions produce.
+`contribute_rejects_duplicates_and_wrong_amounts_without_state_change` covers
+the rejection paths.
+
+### Ceilings
+
+The `*_MAX` constants in `resource_cost_tests.rs` are regression ceilings. The
+batch ceilings are deliberately below the "before" figures.

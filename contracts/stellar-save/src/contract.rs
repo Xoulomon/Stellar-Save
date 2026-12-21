@@ -13,7 +13,7 @@ use crate::rating::{GroupRating, RatingEntry};
 use crate::refund::RefundRecord;
 use crate::search::{SearchParams, SearchResult};
 use crate::storage::PersistentWrite;
-use crate::storage::StorageKeyBuilder;
+use crate::storage::{StorageKey, StorageKeyBuilder};
 use crate::types::{AssignmentMode, ContractConfig, MemberProfile, PayoutScheduleEntry};
 use crate::{
     auth, governance, migration, milestones, payout_executor, penalty, rating, refund, search,
@@ -153,7 +153,8 @@ impl StellarSaveContract {
         amount: i128,
         timestamp: u64,
     ) -> Result<i128, StellarSaveError> {
-        // 1. Check if member has already contributed in this cycle (1 SLOAD)
+        // 1. Check if member has already contributed in this cycle (1 SLOAD).
+        //    The key is built once and handed to the write path (#2251).
         let contrib_key = StorageKeyBuilder::contribution_individual(
             group_id,
             cycle_number,
@@ -164,19 +165,21 @@ impl StellarSaveContract {
             return Err(StellarSaveError::AlreadyContributed);
         }
 
-        Self::record_contribution_unchecked(
+        Self::record_cycle_contribution(
             env,
+            &contrib_key,
             group_id,
             cycle_number,
             member_address,
             amount,
             timestamp,
         )
+        .and_then(|cycle_total| {
+            Self::add_to_group_balance(env, group_id, amount)?;
+            Ok(cycle_total)
+        })
     }
 
-    /// Gas opt: records contribution without repeating the `has(&contrib_key)` SLOAD.
-    /// Callers such as `contribute_batch` and `execute_auto_contributions` that have
-    /// already validated contribution status can bypass the redundant storage read.
     fn record_contribution_unchecked(
         env: &Env,
         group_id: u64,
@@ -190,8 +193,34 @@ impl StellarSaveContract {
             cycle_number,
             member_address.clone(),
         );
+        let cycle_total = Self::record_cycle_contribution(
+            env,
+            &contrib_key,
+            group_id,
+            cycle_number,
+            member_address,
+            amount,
+            timestamp,
+        )?;
+        Self::add_to_group_balance(env, group_id, amount)?;
+        Ok(cycle_total)
+    }
 
-        // 2. Create and store contribution record (1 SSTORE)
+    /// Writes the per-member record, cycle total, cycle count and streak.
+    ///
+    /// Does **not** touch the group balance counter: single contributions add
+    /// to it once via [`Self::add_to_group_balance`], and `contribute_batch`
+    /// adds the whole batch in one read/write instead of one per cycle (#2251).
+    fn record_cycle_contribution(
+        env: &Env,
+        contrib_key: &StorageKey,
+        group_id: u64,
+        cycle_number: u32,
+        member_address: Address,
+        amount: i128,
+        timestamp: u64,
+    ) -> Result<i128, StellarSaveError> {
+        // Store contribution record (1 SSTORE)
         let contribution = ContributionRecord::new(
             member_address.clone(),
             group_id,
@@ -199,9 +228,9 @@ impl StellarSaveContract {
             amount,
             timestamp,
         );
-        env.set_persistent(&contrib_key, &contribution);
+        env.set_persistent(contrib_key, &contribution);
 
-        // 3. Update cycle total amount (1 SLOAD + 1 SSTORE)
+        // Update cycle total amount (1 SLOAD + 1 SSTORE)
         let total_key = StorageKeyBuilder::contribution_cycle_total(group_id, cycle_number);
         let current_total: i128 = env.storage().persistent().get(&total_key).unwrap_or(0);
         let new_total = current_total
@@ -209,7 +238,7 @@ impl StellarSaveContract {
             .ok_or(StellarSaveError::Overflow)?;
         env.set_persistent(&total_key, &new_total);
 
-        // 4. Update cycle contributor count (1 SLOAD + 1 SSTORE)
+        // Update cycle contributor count (1 SLOAD + 1 SSTORE)
         let count_key = StorageKeyBuilder::contribution_cycle_count(group_id, cycle_number);
         let current_count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
         let new_count = current_count
@@ -217,22 +246,29 @@ impl StellarSaveContract {
             .ok_or(StellarSaveError::Overflow)?;
         env.set_persistent(&count_key, &new_count);
 
-        // 5. Gas opt: update incremental group balance counter (1 SLOAD + 1 SSTORE)
-        //    Avoids O(n) loop in get_group_balance.
+        // Update contribution streak and emit milestone events if thresholds
+        // crossed (1 SLOAD + 1 SSTORE inside update_streak)
+        milestones::update_streak(env, group_id, member_address, cycle_number);
+
+        // Return new_total so the caller can use it directly in event emission
+        // without an extra SLOAD.
+        Ok(new_total)
+    }
+
+    /// Adds `amount` to the incremental group balance counter
+    /// (1 SLOAD + 1 SSTORE). Avoids an O(n) loop in `get_group_balance`.
+    fn add_to_group_balance(
+        env: &Env,
+        group_id: u64,
+        amount: i128,
+    ) -> Result<(), StellarSaveError> {
         let balance_key = StorageKeyBuilder::group_balance(group_id);
         let current_balance: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
         let new_balance = current_balance
             .checked_add(amount)
             .ok_or(StellarSaveError::Overflow)?;
         env.set_persistent(&balance_key, &new_balance);
-
-        // 6. Update contribution streak and emit milestone events if thresholds crossed
-        //    (1 SLOAD + 1 SSTORE inside update_streak)
-        milestones::update_streak(env, group_id, member_address, cycle_number);
-
-        // Return new_total so the caller can use it directly in event emission
-        // without an extra SLOAD.
-        Ok(new_total)
+        Ok(())
     }
 
     fn generate_next_group_id(env: &Env) -> Result<u64, StellarSaveError> {
@@ -4440,7 +4476,8 @@ impl StellarSaveContract {
         // creation, so a malicious implementation can call back during
         // `transfer_from`; the temporary reentrancy guard set at Step 5 is still
         // held here and rejects the reentrant call with InternalError.
-        let timestamp = env.ledger().timestamp();
+        // Reuse the timestamp read above; one ledger host call, not two (#2251).
+        let timestamp = now;
         let current_cycle = group.current_cycle;
 
         // Gas opt: record_contribution now returns the new cycle_total so we
@@ -4596,8 +4633,11 @@ impl StellarSaveContract {
         let mut cycle_totals: Vec<i128> = Vec::new(&env);
         for i in 0..cycles.len() {
             let cycle = cycles.get(i).unwrap();
-            cycle_totals.push_back(Self::record_contribution_unchecked(
+            let contrib_key =
+                StorageKeyBuilder::contribution_individual(group_id, cycle, member.clone());
+            cycle_totals.push_back(Self::record_cycle_contribution(
                 &env,
+                &contrib_key,
                 group_id,
                 cycle,
                 member.clone(),
@@ -4605,6 +4645,8 @@ impl StellarSaveContract {
                 timestamp,
             )?);
         }
+        // One balance read/write for the whole batch instead of one per cycle (#2251).
+        Self::add_to_group_balance(&env, group_id, total)?;
 
         // ── Interaction ───────────────────────────────────────────────────────
         // Transfer total amount in one call to minimise token round-trips.

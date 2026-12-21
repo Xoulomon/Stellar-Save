@@ -95,6 +95,8 @@ mod cei_tests;
 #[cfg(test)]
 mod escrow_property_tests;
 #[cfg(test)]
+mod resource_cost_tests;
+#[cfg(test)]
 mod storage_ttl_tests;
 #[cfg(test)]
 pub mod test_utils;
