@@ -1,6 +1,7 @@
 use crate::errors::ContractError as StellarSaveError;
 use crate::events::EventEmitter;
 use crate::group::{Group, GroupStatus};
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use soroban_sdk::Env;
 
@@ -34,10 +35,10 @@ pub fn propose_contribution_change(
 
     // Store the proposal and reset votes
     let proposal_key = StorageKeyBuilder::contribution_pending_amount(group_id);
-    env.storage().persistent().set(&proposal_key, &new_amount);
+    env.set_persistent(&proposal_key, &new_amount);
 
     let vote_key = StorageKeyBuilder::contribution_amount_vote_count(group_id);
-    env.storage().persistent().set(&vote_key, &0u32);
+    env.set_persistent(&vote_key, &0u32);
 
     // Emit event
     let timestamp = env.ledger().timestamp();

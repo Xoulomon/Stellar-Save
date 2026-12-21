@@ -1,5 +1,6 @@
 use soroban_sdk::{Address, Env};
 
+use crate::storage::PersistentWrite;
 use crate::{
     errors::ContractError as StellarSaveError,
     events::EventEmitter,
@@ -87,7 +88,7 @@ pub fn extend_deadline_with_time<T: TimeSource>(
     let new_total = existing
         .checked_add(extension_seconds)
         .ok_or(StellarSaveError::InternalError)?;
-    env.storage().persistent().set(&ext_key, &new_total);
+    env.set_persistent(&ext_key, &new_total);
 
     // Calculate new effective deadline:
     //   base_deadline = created_at + cycle_duration * (cycle + 1)

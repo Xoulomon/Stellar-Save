@@ -31,6 +31,8 @@ pub mod contribution;
 pub mod group;
 #[path = "events/payout.rs"]
 pub mod payout;
+#[path = "events/topics.rs"]
+pub mod topics;
 
 // Re-export all event types so callers can use `events::GroupCreated`, etc.
 pub use admin::{ContractPaused, ContractUnpaused, ContractUpgraded};
@@ -63,7 +65,10 @@ impl EventEmitter {
         updated_by: soroban_sdk::Address,
     ) {
         env.events().publish(
-            (soroban_sdk::Symbol::new(env, "GroupUpdated"), group_id),
+            (
+                soroban_sdk::Symbol::new(env, topics::GROUP_UPDATED),
+                group_id,
+            ),
             updated_by,
         );
     }
@@ -74,7 +79,10 @@ impl EventEmitter {
         deleted_by: soroban_sdk::Address,
     ) {
         env.events().publish(
-            (soroban_sdk::Symbol::new(env, "GroupDeleted"), group_id),
+            (
+                soroban_sdk::Symbol::new(env, topics::GROUP_DELETED),
+                group_id,
+            ),
             deleted_by,
         );
     }
@@ -86,7 +94,7 @@ impl EventEmitter {
         amount: i128,
     ) {
         env.events().publish(
-            (soroban_sdk::Symbol::new(env, "emergency_withdrawal"),),
+            (soroban_sdk::Symbol::new(env, topics::EMERGENCY_WITHDRAWAL),),
             (group_id, member, amount),
         );
     }
@@ -100,7 +108,7 @@ impl EventEmitter {
         timestamp: u64,
     ) {
         env.events().publish(
-            ("contribution_receipt",),
+            (topics::CONTRIBUTION_RECEIPT,),
             crate::events::ContributionEvent {
                 schema_version: crate::events::contribution::CONTRIBUTION_SCHEMA_VERSION,
                 group_id,
@@ -777,6 +785,18 @@ mod tests {
         }
     }
 
+    /// Looks up the string value of a constant declared in `events/topics.rs`.
+    fn topic_value(name: &str) -> &'static str {
+        let src: &'static str = include_str!("events/topics.rs");
+        extern crate alloc;
+        let needle = alloc::format!("pub const {}: &str = \"", name);
+        let i = src
+            .find(&needle)
+            .unwrap_or_else(|| panic!("topics::{} is not defined", name));
+        let tail = &src[i + needle.len()..];
+        &tail[..tail.find('"').unwrap()]
+    }
+
     fn for_each_emitted_topic(mut f: impl FnMut(&str)) {
         for src in all_domain_sources() {
             let mut rest = src;
@@ -785,6 +805,12 @@ mod tests {
                 if let Some(tail) = rest.strip_prefix("(\"") {
                     let end = tail.find('"').unwrap();
                     f(&tail[..end]);
+                } else if let Some(tail) = rest.strip_prefix("(topics::") {
+                    // Resolve `topics::NAME` through its definition in topics.rs.
+                    let end = tail
+                        .find(|c: char| !(c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit()))
+                        .unwrap();
+                    f(topic_value(&tail[..end]));
                 }
             }
         }
@@ -994,5 +1020,219 @@ mod tests {
         let env = Env::default();
         let caller = Address::generate(&env);
         EventEmitter::emit_cycle_deadline_extended(&env, 1, 3, 86_400, 9999999, caller, 1234567890);
+    }
+}
+
+/// Topic-name stability and emission tests (Issue #2253).
+#[cfg(test)]
+mod topic_tests {
+    extern crate std;
+
+    use super::*;
+    use soroban_sdk::{
+        testutils::{Address as _, Events as _},
+        Address, Env, String as SorobanString, Symbol, TryFromVal, Val,
+    };
+
+    /// Golden list of every published topic. Editing, adding or removing a topic
+    /// is a breaking change for indexers, so it must also change this list.
+    const GOLDEN: &[&str] = &[
+        "auto_contribution_executed",
+        "auto_contribution_failed",
+        "contract_paused",
+        "contract_unpaused",
+        "contract_upgraded",
+        "contribution_amount_changed",
+        "contribution_amount_proposed",
+        "contribution_due",
+        "contribution_made",
+        "contribution_missed",
+        "contribution_receipt",
+        "contribution_verified",
+        "cycle_advanced",
+        "cycle_deadline_extended",
+        "dispute_raised",
+        "dispute_resolved",
+        "emergency_withdrawal",
+        "fee_paid",
+        "grace_period_contribution",
+        "group_activated",
+        "group_archived",
+        "group_cloned",
+        "group_completed",
+        "group_created",
+        "group_dissolved",
+        "group_metadata_updated",
+        "group_paused",
+        "group_rated",
+        "group_status_changed",
+        "group_unpaused",
+        "groups_merged",
+        "invitation_revoked",
+        "member_invited",
+        "member_joined",
+        "member_left",
+        "member_referred",
+        "member_removed",
+        "milestone_reached",
+        "payout_executed",
+        "penalty_applied",
+        "penalty_recovered",
+        "refund_issued",
+        "reward_claimed",
+        "GroupDeleted",
+        "GroupUpdated",
+    ];
+
+    #[test]
+    fn topic_names_match_the_golden_list() {
+        let mut actual: std::vec::Vec<&str> = topics::ALL.to_vec();
+        let mut golden: std::vec::Vec<&str> = GOLDEN.to_vec();
+        actual.sort();
+        golden.sort();
+        assert_eq!(actual, golden);
+    }
+
+    #[test]
+    fn topic_names_are_unique_and_short_enough_for_a_symbol() {
+        let mut seen = std::collections::BTreeSet::new();
+        for t in topics::ALL {
+            assert!(seen.insert(*t), "duplicate topic {t}");
+            // Symbol::new accepts [A-Za-z0-9_] up to 32 chars.
+            assert!(t.len() <= 32, "topic {t} is longer than a Symbol allows");
+            assert!(
+                t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+                "topic {t} has characters a Symbol cannot hold"
+            );
+        }
+    }
+
+    #[test]
+    fn new_topics_are_snake_case() {
+        for t in topics::ALL {
+            if *t == topics::GROUP_UPDATED || *t == topics::GROUP_DELETED {
+                continue; // documented legacy names
+            }
+            assert!(
+                t.chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit()),
+                "topic {t} is not snake_case"
+            );
+        }
+    }
+
+    /// Asserts the first event published on a fresh env has `expected` as its first
+    /// topic and carries `count` topics in total.
+    fn assert_topic(env: &Env, expected: &str, count: u32) {
+        let all = env.events().all();
+        assert!(!all.is_empty(), "no event was published");
+        let (_, topics, _) = all.get(0).unwrap();
+        let first: Val = topics.get(0).unwrap();
+        // Plain `&str` topics are published as Strings; the two legacy names are
+        // built with `Symbol::new`. Indexers see both forms, so both are pinned.
+        let actual = if let Ok(sym) = Symbol::try_from_val(env, &first) {
+            (true, sym == Symbol::new(env, expected))
+        } else {
+            let st = SorobanString::try_from_val(env, &first).expect("topic is a Symbol or String");
+            (false, st == SorobanString::from_str(env, expected))
+        };
+        assert!(actual.1, "first topic is not '{}'", expected);
+        let legacy = expected == topics::GROUP_UPDATED || expected == topics::GROUP_DELETED;
+        assert!(
+            actual.0 == (legacy || expected == topics::EMERGENCY_WITHDRAWAL),
+            "topic '{}' changed its on-chain type",
+            expected
+        );
+        assert_eq!(topics.len(), count);
+    }
+
+    fn in_contract<F: FnOnce(&Env)>(f: F) -> Env {
+        let env = Env::default();
+        let id = env.register(crate::StellarSaveContract, ());
+        env.as_contract(&id, || f(&env));
+        env
+    }
+
+    #[test]
+    fn payout_event_uses_its_topic() {
+        let env = in_contract(|env| {
+            let r = Address::generate(env);
+            EventEmitter::emit_payout_executed(env, 1, r, 100, 0, 5);
+        });
+        assert_topic(&env, "payout_executed", 1);
+    }
+
+    #[test]
+    fn admin_events_use_their_topics() {
+        let env = in_contract(|env| {
+            EventEmitter::emit_contract_paused(env, Address::generate(env), 1);
+        });
+        assert_topic(&env, "contract_paused", 1);
+
+        let env = in_contract(|env| {
+            EventEmitter::emit_contract_unpaused(env, Address::generate(env), 1);
+        });
+        assert_topic(&env, "contract_unpaused", 1);
+    }
+
+    #[test]
+    fn group_and_contribution_events_use_their_topics() {
+        let env = in_contract(|env| {
+            EventEmitter::emit_group_created(env, 1, Address::generate(env), 10, 20, 3, 4);
+        });
+        assert_topic(&env, "group_created", 1);
+
+        let env = in_contract(|env| {
+            EventEmitter::emit_contribution_made(env, 1, Address::generate(env), 10, 0, 10, 4);
+        });
+        assert_topic(&env, "contribution_made", 1);
+
+        let env = in_contract(|env| {
+            EventEmitter::emit_cycle_advanced(env, 1, 0, 1, true, false, 9);
+        });
+        assert_topic(&env, "cycle_advanced", 1);
+
+        let env = in_contract(|env| {
+            EventEmitter::emit_refund_issued(env, 1, Address::generate(env), 10, 0, 9);
+        });
+        assert_topic(&env, "refund_issued", 1);
+    }
+
+    #[test]
+    fn legacy_events_keep_their_names_and_group_id_topic() {
+        let env = in_contract(|env| {
+            EventEmitter::emit_group_updated(env, 7, Address::generate(env));
+        });
+        assert_topic(&env, "GroupUpdated", 2);
+
+        let env = in_contract(|env| {
+            EventEmitter::emit_group_deleted(env, 7, Address::generate(env));
+        });
+        assert_topic(&env, "GroupDeleted", 2);
+    }
+
+    #[test]
+    fn emergency_withdrawal_and_receipt_use_their_topics() {
+        let env = in_contract(|env| {
+            EventEmitter::emit_emergency_withdrawal(env, 1, Address::generate(env), 5);
+        });
+        assert_topic(&env, "emergency_withdrawal", 1);
+    }
+
+    #[test]
+    fn payload_round_trips_with_schema_version() {
+        let env = Env::default();
+        let id = env.register(crate::StellarSaveContract, ());
+        let recipient = Address::generate(&env);
+        env.as_contract(&id, || {
+            EventEmitter::emit_payout_executed(&env, 3, recipient.clone(), 50, 2, 99);
+        });
+        let all = env.events().all();
+        let (contract, _, data) = all.get(all.len() - 1).unwrap();
+        assert_eq!(contract, id);
+        let ev = PayoutExecuted::try_from_val(&env, &data).unwrap();
+        assert_eq!(ev.schema_version, payout::PAYOUT_SCHEMA_VERSION);
+        assert_eq!((ev.group_id, ev.amount, ev.cycle), (3, 50, 2));
+        assert_eq!(ev.recipient, recipient);
     }
 }

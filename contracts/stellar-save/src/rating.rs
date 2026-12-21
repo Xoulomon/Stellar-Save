@@ -9,6 +9,7 @@
 
 use soroban_sdk::{contracttype, Address, Env, String};
 
+use crate::storage::PersistentWrite;
 use crate::{
     auth::is_active_member, error::StellarSaveError, events::EventEmitter, group::Group,
     storage::StorageKeyBuilder,
@@ -125,7 +126,7 @@ pub fn rate_group(
         comment: comment.clone(),
         rated_at: timestamp,
     };
-    env.storage().persistent().set(&rating_key, &entry);
+    env.set_persistent(&rating_key, &entry);
 
     // 8. Update aggregate
     let agg_key = StorageKeyBuilder::group_rating_aggregate(group_id);
@@ -147,7 +148,7 @@ pub fn rate_group(
         .checked_add(1)
         .ok_or(StellarSaveError::Overflow)?;
 
-    env.storage().persistent().set(&agg_key, &agg);
+    env.set_persistent(&agg_key, &agg);
 
     // 9. Emit event
     EventEmitter::emit_group_rated(env, group_id, caller, stars, comment, timestamp);

@@ -12,7 +12,8 @@ use crate::pool::PoolCalculator;
 use crate::rating::{GroupRating, RatingEntry};
 use crate::refund::RefundRecord;
 use crate::search::{SearchParams, SearchResult};
-use crate::storage::StorageKeyBuilder;
+use crate::storage::PersistentWrite;
+use crate::storage::{StorageKey, StorageKeyBuilder};
 use crate::types::{AssignmentMode, ContractConfig, MemberProfile, PayoutScheduleEntry};
 use crate::{
     auth, governance, migration, milestones, payout_executor, penalty, rating, refund, search,
@@ -152,7 +153,8 @@ impl StellarSaveContract {
         amount: i128,
         timestamp: u64,
     ) -> Result<i128, StellarSaveError> {
-        // 1. Check if member has already contributed in this cycle (1 SLOAD)
+        // 1. Check if member has already contributed in this cycle (1 SLOAD).
+        //    The key is built once and handed to the write path (#2251).
         let contrib_key = StorageKeyBuilder::contribution_individual(
             group_id,
             cycle_number,
@@ -163,19 +165,21 @@ impl StellarSaveContract {
             return Err(StellarSaveError::AlreadyContributed);
         }
 
-        Self::record_contribution_unchecked(
+        Self::record_cycle_contribution(
             env,
+            &contrib_key,
             group_id,
             cycle_number,
             member_address,
             amount,
             timestamp,
         )
+        .and_then(|cycle_total| {
+            Self::add_to_group_balance(env, group_id, amount)?;
+            Ok(cycle_total)
+        })
     }
 
-    /// Gas opt: records contribution without repeating the `has(&contrib_key)` SLOAD.
-    /// Callers such as `contribute_batch` and `execute_auto_contributions` that have
-    /// already validated contribution status can bypass the redundant storage read.
     fn record_contribution_unchecked(
         env: &Env,
         group_id: u64,
@@ -189,8 +193,34 @@ impl StellarSaveContract {
             cycle_number,
             member_address.clone(),
         );
+        let cycle_total = Self::record_cycle_contribution(
+            env,
+            &contrib_key,
+            group_id,
+            cycle_number,
+            member_address,
+            amount,
+            timestamp,
+        )?;
+        Self::add_to_group_balance(env, group_id, amount)?;
+        Ok(cycle_total)
+    }
 
-        // 2. Create and store contribution record (1 SSTORE)
+    /// Writes the per-member record, cycle total, cycle count and streak.
+    ///
+    /// Does **not** touch the group balance counter: single contributions add
+    /// to it once via [`Self::add_to_group_balance`], and `contribute_batch`
+    /// adds the whole batch in one read/write instead of one per cycle (#2251).
+    fn record_cycle_contribution(
+        env: &Env,
+        contrib_key: &StorageKey,
+        group_id: u64,
+        cycle_number: u32,
+        member_address: Address,
+        amount: i128,
+        timestamp: u64,
+    ) -> Result<i128, StellarSaveError> {
+        // Store contribution record (1 SSTORE)
         let contribution = ContributionRecord::new(
             member_address.clone(),
             group_id,
@@ -198,40 +228,47 @@ impl StellarSaveContract {
             amount,
             timestamp,
         );
-        env.storage().persistent().set(&contrib_key, &contribution);
+        env.set_persistent(contrib_key, &contribution);
 
-        // 3. Update cycle total amount (1 SLOAD + 1 SSTORE)
+        // Update cycle total amount (1 SLOAD + 1 SSTORE)
         let total_key = StorageKeyBuilder::contribution_cycle_total(group_id, cycle_number);
         let current_total: i128 = env.storage().persistent().get(&total_key).unwrap_or(0);
         let new_total = current_total
             .checked_add(amount)
             .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&total_key, &new_total);
+        env.set_persistent(&total_key, &new_total);
 
-        // 4. Update cycle contributor count (1 SLOAD + 1 SSTORE)
+        // Update cycle contributor count (1 SLOAD + 1 SSTORE)
         let count_key = StorageKeyBuilder::contribution_cycle_count(group_id, cycle_number);
         let current_count: u32 = env.storage().persistent().get(&count_key).unwrap_or(0);
         let new_count = current_count
             .checked_add(1)
             .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&count_key, &new_count);
+        env.set_persistent(&count_key, &new_count);
 
-        // 5. Gas opt: update incremental group balance counter (1 SLOAD + 1 SSTORE)
-        //    Avoids O(n) loop in get_group_balance.
-        let balance_key = StorageKeyBuilder::group_balance(group_id);
-        let current_balance: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
-        let new_balance = current_balance
-            .checked_add(amount)
-            .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&balance_key, &new_balance);
-
-        // 6. Update contribution streak and emit milestone events if thresholds crossed
-        //    (1 SLOAD + 1 SSTORE inside update_streak)
+        // Update contribution streak and emit milestone events if thresholds
+        // crossed (1 SLOAD + 1 SSTORE inside update_streak)
         milestones::update_streak(env, group_id, member_address, cycle_number);
 
         // Return new_total so the caller can use it directly in event emission
         // without an extra SLOAD.
         Ok(new_total)
+    }
+
+    /// Adds `amount` to the incremental group balance counter
+    /// (1 SLOAD + 1 SSTORE). Avoids an O(n) loop in `get_group_balance`.
+    fn add_to_group_balance(
+        env: &Env,
+        group_id: u64,
+        amount: i128,
+    ) -> Result<(), StellarSaveError> {
+        let balance_key = StorageKeyBuilder::group_balance(group_id);
+        let current_balance: i128 = env.storage().persistent().get(&balance_key).unwrap_or(0);
+        let new_balance = current_balance
+            .checked_add(amount)
+            .ok_or(StellarSaveError::Overflow)?;
+        env.set_persistent(&balance_key, &new_balance);
+        Ok(())
     }
 
     fn generate_next_group_id(env: &Env) -> Result<u64, StellarSaveError> {
@@ -270,7 +307,7 @@ impl StellarSaveContract {
             .ok_or(StellarSaveError::Overflow)?;
 
         // 3. Update persistent storage
-        env.storage().persistent().set(&key, &next_id);
+        env.set_persistent(&key, &next_id);
 
         Ok(next_id)
     }
@@ -305,7 +342,7 @@ impl StellarSaveContract {
         migrate(&env)?;
 
         // 4. Save Configuration
-        env.storage().persistent().set(&key, &new_config);
+        env.set_persistent(&key, &new_config);
         Ok(())
     }
 
@@ -426,7 +463,7 @@ impl StellarSaveContract {
 
         config.min_contribution = min_contribution;
         config.max_contribution = max_contribution;
-        env.storage().persistent().set(&key, &config);
+        env.set_persistent(&key, &config);
 
         Ok(())
     }
@@ -443,6 +480,7 @@ impl StellarSaveContract {
         grace_period_seconds: u64,
         payout_order: crate::payout::PayoutOrder,
     ) -> Result<u64, StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         // 1. Authorization: Only the creator can initiate this transaction
         creator.require_auth();
 
@@ -524,9 +562,7 @@ impl StellarSaveContract {
 
         // Initialize Group Status as Pending
         let status_key = StorageKeyBuilder::group_status(group_id);
-        env.storage()
-            .persistent()
-            .set(&status_key, &GroupStatus::Pending);
+        env.set_persistent(&status_key, &GroupStatus::Pending);
 
         // 9. Store TokenConfig for this group using repository abstraction
         let token_config = crate::group::TokenConfig {
@@ -627,7 +663,7 @@ impl StellarSaveContract {
         group.cycle_duration = new_duration;
         group.max_members = new_max_members;
 
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // 6. Task: Emit event
         EventEmitter::emit_group_updated(&env, group_id, group.creator);
@@ -691,7 +727,7 @@ impl StellarSaveContract {
             .unwrap_or(Vec::new(&env));
         if !list.contains(&token_address) {
             list.push_back(token_address);
-            env.storage().persistent().set(&list_key, &list);
+            env.set_persistent(&list_key, &list);
         }
         Ok(())
     }
@@ -715,7 +751,7 @@ impl StellarSaveContract {
                 new_list.push_back(addr);
             }
         }
-        env.storage().persistent().set(&list_key, &new_list);
+        env.set_persistent(&list_key, &new_list);
         Ok(())
     }
 
@@ -787,7 +823,7 @@ impl StellarSaveContract {
         group.image_url = Some(image_url.clone());
 
         // 6. Save updated group
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // 7. Emit event
         let timestamp = env.ledger().timestamp();
@@ -1524,15 +1560,15 @@ impl StellarSaveContract {
                 .ok_or(StellarSaveError::NotMember)?;
 
             profile.payout_position = position;
-            env.storage().persistent().set(&member_key, &profile);
+            env.set_persistent(&member_key, &profile);
 
             let payout_key = StorageKeyBuilder::member_payout_eligibility(group_id, member.clone());
-            env.storage().persistent().set(&payout_key, &position);
+            env.set_persistent(&payout_key, &position);
 
             // Gas opt: maintain the reverse index position → member so that
             // identify_recipient() can do a single O(1) SLOAD.
             let pos_idx_key = StorageKeyBuilder::group_payout_position_index(group_id, position);
-            env.storage().persistent().set(&pos_idx_key, &member);
+            env.set_persistent(&pos_idx_key, &member);
             loop_idx += 1;
         }
 
@@ -1621,7 +1657,7 @@ impl StellarSaveContract {
             sequence.push_back(member_vec.get(position).unwrap());
         }
 
-        env.storage().persistent().set(&sequence_key, &sequence);
+        env.set_persistent(&sequence_key, &sequence);
 
         Ok(positions)
     }
@@ -1668,6 +1704,7 @@ impl StellarSaveContract {
     /// - `PayoutFailed` - Transfer failed or insufficient balance
     /// - `InvalidRecipient` - Recipient not eligible for payout
     pub fn execute_payout(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         crate::pause::require_not_paused(&env)?;
         payout_executor::execute_payout(env, group_id)
     }
@@ -1745,7 +1782,7 @@ impl StellarSaveContract {
         let new_cycle = group.current_cycle;
 
         // 7. Update group storage
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // 8. Emit CycleAdvanced event
         crate::events::EventEmitter::emit_cycle_advanced(
@@ -1824,7 +1861,7 @@ impl StellarSaveContract {
         }
 
         let bid_key = StorageKeyBuilder::group_bid_amount(group_id, group.current_cycle, bidder);
-        env.storage().persistent().set(&bid_key, &bid_amount);
+        env.set_persistent(&bid_key, &bid_amount);
 
         Ok(())
     }
@@ -1877,7 +1914,7 @@ impl StellarSaveContract {
         }
 
         let new_status = GroupStatus::Paused;
-        env.storage().persistent().set(&status_key, &new_status);
+        env.set_persistent(&status_key, &new_status);
 
         // Update the paused flag on the Group struct
         group.paused = true;
@@ -1923,7 +1960,7 @@ impl StellarSaveContract {
         }
 
         let new_status = GroupStatus::Active;
-        env.storage().persistent().set(&status_key, &new_status);
+        env.set_persistent(&status_key, &new_status);
 
         // Update the paused flag on the Group struct
         group.paused = false;
@@ -1975,12 +2012,12 @@ impl StellarSaveContract {
         }
 
         // Record this member's vote
-        env.storage().persistent().set(&vote_key, &true);
+        env.set_persistent(&vote_key, &true);
 
         // Store the dispute reason on-chain (last reason wins; first is most relevant)
         let reason_key = StorageKeyBuilder::group_dispute_reason(group_id);
         if !env.storage().persistent().has(&reason_key) {
-            env.storage().persistent().set(&reason_key, &reason);
+            env.set_persistent(&reason_key, &reason);
         }
 
         // Increment the dispute count using the counter (avoids O(n) member scan)
@@ -1992,7 +2029,7 @@ impl StellarSaveContract {
             .unwrap_or(0u32)
             .checked_add(1)
             .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&count_key, &vote_count);
+        env.set_persistent(&count_key, &vote_count);
 
         // Auto-pause when >50% of members have raised a dispute.
         // Use checked arithmetic on both halving and the +1 to guard against
@@ -2005,12 +2042,10 @@ impl StellarSaveContract {
             group.dispute_active = true;
             group.paused = true;
             group.status = GroupStatus::Paused;
-            env.storage().persistent().set(&group_key, &group);
+            env.set_persistent(&group_key, &group);
 
             let status_key = StorageKeyBuilder::group_status(group_id);
-            env.storage()
-                .persistent()
-                .set(&status_key, &GroupStatus::Paused);
+            env.set_persistent(&status_key, &GroupStatus::Paused);
         }
 
         let timestamp = env.ledger().timestamp();
@@ -2065,13 +2100,11 @@ impl StellarSaveContract {
         group.dispute_active = false;
         group.paused = false;
         group.status = GroupStatus::Active;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // Update the status key to Active
         let status_key = StorageKeyBuilder::group_status(group_id);
-        env.storage()
-            .persistent()
-            .set(&status_key, &GroupStatus::Active);
+        env.set_persistent(&status_key, &GroupStatus::Active);
 
         // Reset the dispute counter
         let count_key = StorageKeyBuilder::dispute_count(group_id);
@@ -2137,7 +2170,7 @@ impl StellarSaveContract {
         }
 
         let new_status = GroupStatus::Cancelled;
-        env.storage().persistent().set(&status_key, &new_status);
+        env.set_persistent(&status_key, &new_status);
 
         let timestamp = env.ledger().timestamp();
         EventEmitter::emit_group_status_changed(
@@ -2178,7 +2211,7 @@ impl StellarSaveContract {
         }
 
         group.invitation_only = enabled;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
         Ok(())
     }
 
@@ -2234,7 +2267,7 @@ impl StellarSaveContract {
 
         if !invitations.contains(&invitee) {
             invitations.push_back(invitee.clone());
-            env.storage().persistent().set(&inv_key, &invitations);
+            env.set_persistent(&inv_key, &invitations);
         }
 
         let timestamp = env.ledger().timestamp();
@@ -2290,7 +2323,7 @@ impl StellarSaveContract {
                 new_list.push_back(addr);
             }
         }
-        env.storage().persistent().set(&inv_key, &new_list);
+        env.set_persistent(&inv_key, &new_list);
 
         let timestamp = env.ledger().timestamp();
         EventEmitter::emit_invitation_revoked(&env, group_id, invitee, group.creator, timestamp);
@@ -2429,24 +2462,22 @@ impl StellarSaveContract {
         merged_group.member_count = total_members;
 
         // 9. Store merged group data
-        env.storage()
-            .persistent()
-            .set(&StorageKeyBuilder::group_data(merged_id), &merged_group);
-        env.storage().persistent().set(
+        env.set_persistent(&StorageKeyBuilder::group_data(merged_id), &merged_group);
+        env.set_persistent(
             &StorageKeyBuilder::group_status(merged_id),
             &GroupStatus::Pending,
         );
-        env.storage().persistent().set(
+        env.set_persistent(
             &StorageKeyBuilder::group_members(merged_id),
             &combined_members,
         );
-        env.storage().persistent().set(
+        env.set_persistent(
             &StorageKeyBuilder::group_balance(merged_id),
             &combined_balance,
         );
 
         // 10. Store merged-from provenance
-        env.storage().persistent().set(
+        env.set_persistent(
             &StorageKeyBuilder::group_merged_from(merged_id),
             &(group_id_1, group_id_2),
         );
@@ -2462,22 +2493,22 @@ impl StellarSaveContract {
                 joined_at: timestamp,
                 auto_contribute_enabled: false,
             };
-            env.storage().persistent().set(
+            env.set_persistent(
                 &StorageKeyBuilder::member_profile(merged_id, member.clone()),
                 &profile,
             );
-            env.storage().persistent().set(
+            env.set_persistent(
                 &StorageKeyBuilder::member_payout_eligibility(merged_id, member.clone()),
                 &position,
             );
         }
 
         // 12. Cancel both source groups
-        env.storage().persistent().set(
+        env.set_persistent(
             &StorageKeyBuilder::group_status(group_id_1),
             &GroupStatus::Cancelled,
         );
-        env.storage().persistent().set(
+        env.set_persistent(
             &StorageKeyBuilder::group_status(group_id_2),
             &GroupStatus::Cancelled,
         );
@@ -2864,9 +2895,9 @@ impl StellarSaveContract {
         }
 
         // 5. Persist the archived flag and update the Group struct
-        env.storage().persistent().set(&archived_key, &true);
+        env.set_persistent(&archived_key, &true);
         group.archived = true;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // 7. Emit event
         let timestamp = env.ledger().timestamp();
@@ -3051,6 +3082,7 @@ impl StellarSaveContract {
         cycle: u32,
         caller: Address,
     ) -> Result<RefundRecord, StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         refund::request_refund(&env, group_id, cycle, caller)
     }
 
@@ -3671,7 +3703,7 @@ impl StellarSaveContract {
                 );
 
                 // Mark as reminded
-                env.storage().persistent().set(&reminder_key, &true);
+                env.set_persistent(&reminder_key, &true);
                 reminders_emitted = reminders_emitted
                     .checked_add(1)
                     .ok_or(StellarSaveError::Overflow)?;
@@ -3687,6 +3719,7 @@ impl StellarSaveContract {
         member: Address,
         referrer: Option<Address>,
     ) -> Result<(), StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         // Verify caller authorization
         member.require_auth();
 
@@ -3744,7 +3777,7 @@ impl StellarSaveContract {
             joined_at: timestamp,
             auto_contribute_enabled: false,
         };
-        env.storage().persistent().set(&member_key, &member_profile);
+        env.set_persistent(&member_key, &member_profile);
 
         // Add to member list (Map indexed by join-order position)
         let members_key = StorageKeyBuilder::group_members(group_id);
@@ -3754,31 +3787,29 @@ impl StellarSaveContract {
             .get(&members_key)
             .unwrap_or(Map::new(&env));
         members.set(payout_position, member.clone());
-        env.storage().persistent().set(&members_key, &members);
+        env.set_persistent(&members_key, &members);
 
         // Store payout eligibility (position in payout order)
         let payout_key = StorageKeyBuilder::member_payout_eligibility(group_id, member.clone());
-        env.storage()
-            .persistent()
-            .set(&payout_key, &payout_position);
+        env.set_persistent(&payout_key, &payout_position);
 
         // Gas opt: write the reverse index position → member so that
         // identify_recipient() can do a single O(1) SLOAD instead of
         // iterating all members to find who holds a given position.
         let pos_idx_key = StorageKeyBuilder::group_payout_position_index(group_id, payout_position);
-        env.storage().persistent().set(&pos_idx_key, &member);
+        env.set_persistent(&pos_idx_key, &member);
 
         // Update group member count
         group.member_count = group
             .member_count
             .checked_add(1)
             .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // Referral tracking: store mapping and emit event if referrer provided
         if let Some(ref referrer_addr) = referrer {
             let referral_key = StorageKeyBuilder::member_referral(group_id, member.clone());
-            env.storage().persistent().set(&referral_key, referrer_addr);
+            env.set_persistent(&referral_key, referrer_addr);
             EventEmitter::emit_member_referred(
                 &env,
                 group_id,
@@ -3853,14 +3884,14 @@ impl StellarSaveContract {
             .get(&members_key)
             .unwrap_or(Map::new(&env));
         members.remove(profile.payout_position);
-        env.storage().persistent().set(&members_key, &members);
+        env.set_persistent(&members_key, &members);
 
         // Update group member count
         group.member_count = group
             .member_count
             .checked_sub(1)
             .ok_or(StellarSaveError::Overflow)?;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         let timestamp = env.ledger().timestamp();
         EventEmitter::emit_member_removed(
@@ -3969,7 +4000,7 @@ impl StellarSaveContract {
             let new_balance = current_balance
                 .checked_sub(withdrawal_amount)
                 .ok_or(StellarSaveError::Overflow)?;
-            env.storage().persistent().set(&balance_key, &new_balance);
+            env.set_persistent(&balance_key, &new_balance);
 
             // Remove member profile before transfer so reentrant calls fail NotMember
             let withdrawal_key = StorageKeyBuilder::member_profile(group_id, member.clone());
@@ -4065,7 +4096,7 @@ impl StellarSaveContract {
         }
 
         // Mark as claimed before transfer (checks-effects-interactions)
-        env.storage().persistent().set(&claimed_key, &true);
+        env.set_persistent(&claimed_key, &true);
 
         // Emit RewardClaimed event before the external transfer so the
         // on-chain log captures intent even if the token call reverts.
@@ -4279,6 +4310,7 @@ impl StellarSaveContract {
         group_id: u64,
         creator: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         // Require authorization from the caller
         creator.require_auth();
 
@@ -4306,13 +4338,11 @@ impl StellarSaveContract {
         group.is_active = true;
 
         // Persist the updated group
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
 
         // Update the status key
         let status_key = StorageKeyBuilder::group_status(group_id);
-        env.storage()
-            .persistent()
-            .set(&status_key, &GroupStatus::Active);
+        env.set_persistent(&status_key, &GroupStatus::Active);
 
         // Emit the activation event via the canonical EventEmitter
         EventEmitter::emit_group_activated(&env, group_id, timestamp, group.member_count);
@@ -4365,6 +4395,7 @@ impl StellarSaveContract {
         member: Address,
         amount: i128,
     ) -> Result<(), StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         crate::pause::require_not_paused(&env)?;
         // Require authorization from the member
         member.require_auth();
@@ -4445,7 +4476,8 @@ impl StellarSaveContract {
         // creation, so a malicious implementation can call back during
         // `transfer_from`; the temporary reentrancy guard set at Step 5 is still
         // held here and rejects the reentrant call with InternalError.
-        let timestamp = env.ledger().timestamp();
+        // Reuse the timestamp read above; one ledger host call, not two (#2251).
+        let timestamp = now;
         let current_cycle = group.current_cycle;
 
         // Gas opt: record_contribution now returns the new cycle_total so we
@@ -4524,6 +4556,7 @@ impl StellarSaveContract {
         member: Address,
         cycles: Vec<u32>,
     ) -> Result<(), StellarSaveError> {
+        crate::storage::extend_instance_ttl(&env);
         crate::pause::require_not_paused(&env)?;
         member.require_auth();
 
@@ -4600,8 +4633,11 @@ impl StellarSaveContract {
         let mut cycle_totals: Vec<i128> = Vec::new(&env);
         for i in 0..cycles.len() {
             let cycle = cycles.get(i).unwrap();
-            cycle_totals.push_back(Self::record_contribution_unchecked(
+            let contrib_key =
+                StorageKeyBuilder::contribution_individual(group_id, cycle, member.clone());
+            cycle_totals.push_back(Self::record_cycle_contribution(
                 &env,
+                &contrib_key,
                 group_id,
                 cycle,
                 member.clone(),
@@ -4609,6 +4645,8 @@ impl StellarSaveContract {
                 timestamp,
             )?);
         }
+        // One balance read/write for the whole batch instead of one per cycle (#2251).
+        Self::add_to_group_balance(&env, group_id, total)?;
 
         // ── Interaction ───────────────────────────────────────────────────────
         // Transfer total amount in one call to minimise token round-trips.
@@ -4687,12 +4725,12 @@ impl StellarSaveContract {
         }
 
         profile.auto_contribute_enabled = true;
-        env.storage().persistent().set(&member_key, &profile);
+        env.set_persistent(&member_key, &profile);
 
         // Also persist the flag under the dedicated key for O(1) lookup
         // during execute_auto_contributions without loading the full profile.
         let flag_key = StorageKeyBuilder::member_auto_contribute(group_id, member.clone());
-        env.storage().persistent().set(&flag_key, &true);
+        env.set_persistent(&flag_key, &true);
 
         Ok(())
     }
@@ -4737,7 +4775,7 @@ impl StellarSaveContract {
         }
 
         profile.auto_contribute_enabled = false;
-        env.storage().persistent().set(&member_key, &profile);
+        env.set_persistent(&member_key, &profile);
 
         // Remove the dedicated flag key
         let flag_key = StorageKeyBuilder::member_auto_contribute(group_id, member.clone());
@@ -4992,7 +5030,7 @@ impl StellarSaveContract {
         group.creator.require_auth();
 
         group.require_contribution_proof = required;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
         Ok(())
     }
 
@@ -5047,7 +5085,7 @@ impl StellarSaveContract {
         {
             let proof_key =
                 StorageKeyBuilder::contribution_proof_verified(group_id, cycle, member.clone());
-            env.storage().persistent().set(&proof_key, &true);
+            env.set_persistent(&proof_key, &true);
 
             let timestamp = env.ledger().timestamp();
             EventEmitter::emit_contribution_verified(&env, group_id, member, cycle, timestamp);
@@ -5163,7 +5201,7 @@ impl StellarSaveContract {
         }
 
         group.allow_dynamic_contributions = allowed;
-        env.storage().persistent().set(&group_key, &group);
+        env.set_persistent(&group_key, &group);
         Ok(())
     }
 

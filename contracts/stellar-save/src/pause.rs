@@ -11,6 +11,7 @@ use soroban_sdk::{Address, Env};
 use crate::auth;
 use crate::errors::ContractError as StellarSaveError;
 use crate::events::EventEmitter;
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 
 /// Returns true when the admin has paused the whole contract.
@@ -44,9 +45,7 @@ pub fn set_contract_paused(
         return Ok(());
     }
 
-    env.storage()
-        .persistent()
-        .set(&StorageKeyBuilder::emergency_pause(), &paused);
+    env.set_persistent(&StorageKeyBuilder::emergency_pause(), &paused);
 
     let now = env.ledger().timestamp();
     if paused {

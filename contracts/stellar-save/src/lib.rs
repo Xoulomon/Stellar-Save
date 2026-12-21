@@ -91,9 +91,15 @@ pub mod templates;
 // mod auto_contribution_tests;
 // mod invitation_tests;
 #[cfg(test)]
-pub mod test_utils;
+mod cei_tests;
 #[cfg(test)]
 mod escrow_property_tests;
+#[cfg(test)]
+mod resource_cost_tests;
+#[cfg(test)]
+mod storage_ttl_tests;
+#[cfg(test)]
+pub mod test_utils;
 // mod merge_tests;
 // mod migration_matrix_tests;
 // mod migration_tests;

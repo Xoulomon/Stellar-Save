@@ -492,3 +492,86 @@ Group Size   Cycles   Ops Before   Ops After    Ops Saved    Reduction %
 **Optimized By**: Senior Smart Contract Developer
 **Contract**: Stellar-Save ROSCA v0.1.0
 **Target**: 20% gas reduction ✅ **ACHIEVED** (23.7%)
+
+## Storage classes, TTL and footprint (Issue #2250)
+
+### Policy
+
+| Class | Used for | TTL policy |
+|---|---|---|
+| persistent | group, member, contribution, payout, refund, governance records | bumped on **every** write through `PersistentWrite::set_persistent` (`storage.rs`); hot entries in `repository.rs` are also bumped on read |
+| instance | the contract instance (the contract stores no data entries here) | `extend_instance_ttl` once per state-changing entry point: `create_group`, `join_group`, `activate_group`, `contribute`, `contribute_batch`, `execute_payout`, `request_refund` |
+| temporary | reminder / dedup flags | never bumped; allowed to expire |
+
+Threshold and target are `TTL_THRESHOLD_LEDGERS` (30 days) and
+`TTL_EXTEND_TO_LEDGERS` (365 days). The host skips the extension when the entry
+already outlives the threshold, so bumping on every write does not pay rent
+repeatedly (covered by `ttl_is_not_bumped_while_entry_is_above_threshold`).
+
+Before this change, only writes made through `GroupRepository` were bumped; ~90
+direct `env.storage().persistent().set(..)` call sites in `contract.rs`,
+`payout_executor.rs`, `governance/*`, `penalty.rs`, `refund.rs`, `pause.rs`,
+`deadline.rs`, `rating.rs`, `milestones.rs`, `cycle_advancement.rs`,
+`migration.rs` and `clone.rs` could leave contribution, payout and member
+entries on the network-minimum TTL (4,095 ledgers, under 6 hours on testnet
+defaults). All production writes now use the helper.
+
+### Footprint benchmark
+
+Measured with `env.cost_estimate().resources()` right after
+`create_group` (3 members, sequential order), see
+`storage_ttl_tests::create_group_footprint_stays_within_recorded_ceiling`:
+
+| Metric | Value |
+|---|---|
+| ledger entries written | 5 |
+| bytes written | 1,556 |
+| disk read entries | 0 |
+| persistent entries rent-bumped | 4 |
+
+The test fails if `create_group` writes more than 6 entries or 2,000 bytes.
+Because the new helper only adds an `extend_ttl` host call and writes no extra
+entries, the write footprint is unchanged by this issue.
+
+## CPU / memory cost of the contribution path (Issue #2251)
+
+Measured by `resource_cost_tests.rs` with the Soroban budget tracker
+(`env.cost_estimate().budget()`), one call per measurement in the contract
+frame, 3-member active group. Run
+`cargo test -p stellar-save --lib resource_cost_tests -- --nocapture` to print
+the `MEASURE` lines.
+
+| Call | Metric | Before | After | Change |
+|---|---|---|---|---|
+| `contribute` | CPU instructions | 574,144 | 574,714 | +0.1% (noise) |
+| `contribute` | memory bytes | 103,402 | 103,402 | 0 |
+| `contribute_batch` (3 cycles) | CPU instructions | 991,848 | 937,328 | **-5.5%** |
+| `contribute_batch` (3 cycles) | memory bytes | 181,884 | 173,254 | **-4.7%** |
+
+### What changed
+
+* `contribute_batch` read and rewrote the group balance counter once per cycle.
+  It now writes the per-cycle records and adds the whole batch to the balance
+  with one read and one write (`add_to_group_balance`). A batch of N cycles
+  saves N-1 persistent reads and N-1 writes. The saving grows with N.
+* `record_contribution` built the contribution key twice (and cloned the member
+  address twice); the key is now built once and passed down.
+* `contribute` read the ledger timestamp twice; it now reuses the first read.
+
+The last two have no measurable effect on `contribute` in the budget numbers
+above; they remove redundant work but the dominant cost is the token transfer
+and the storage writes, which the contract needs. They are kept because they
+are free and shrink the diff to nothing risky, not because they are a win.
+
+### Behavior guard
+
+`contribute_batch_keeps_balance_and_cycle_totals_consistent` asserts the
+balance counter, per-cycle totals/counts and the contributor's token balance
+match what three single contributions produce.
+`contribute_rejects_duplicates_and_wrong_amounts_without_state_change` covers
+the rejection paths.
+
+### Ceilings
+
+The `*_MAX` constants in `resource_cost_tests.rs` are regression ceilings. The
+batch ceilings are deliberately below the "before" figures.

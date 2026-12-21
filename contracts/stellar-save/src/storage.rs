@@ -12,6 +12,53 @@ pub fn extend_persistent_ttl(env: &Env, key: &StorageKey) {
         .extend_ttl(key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
 }
 
+/// Extends the contract instance (and with it the contract code reference)
+/// using the same threshold/target policy as persistent entries.
+///
+/// ## Storage-class policy (Issue #2250)
+///
+/// | Class | Used for | TTL policy |
+/// |---|---|---|
+/// | persistent | group, member, contribution, payout, refund, governance records: anything whose loss would lose user funds or history | bumped on every write via [`PersistentWrite::set_persistent`], and on read for hot entries in `repository.rs` |
+/// | instance | the contract instance itself; the contract keeps no data entries here | bumped once per state-changing entry point |
+/// | temporary | short-lived reminder/dedup flags | never bumped; allowed to expire |
+///
+/// `extend_ttl` is a no-op on the host when the entry already outlives
+/// `TTL_THRESHOLD_LEDGERS`, so calling this on every entry point does not pay
+/// rent repeatedly.
+pub fn extend_instance_ttl(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+}
+
+/// Write-and-bump helper for persistent storage.
+///
+/// Every persistent write in production code goes through
+/// [`PersistentWrite::set_persistent`] so no entry can be written without its
+/// TTL being extended in the same call. Implemented for `Env`, so it works on
+/// both `Env` and `&Env` receivers.
+pub trait PersistentWrite {
+    /// Sets `key` to `val` in persistent storage, then extends its TTL to
+    /// `TTL_EXTEND_TO_LEDGERS` if it is below `TTL_THRESHOLD_LEDGERS`.
+    fn set_persistent<K, V>(&self, key: &K, val: &V)
+    where
+        K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>,
+        V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>;
+}
+
+impl PersistentWrite for Env {
+    fn set_persistent<K, V>(&self, key: &K, val: &V)
+    where
+        K: soroban_sdk::IntoVal<Env, soroban_sdk::Val>,
+        V: soroban_sdk::IntoVal<Env, soroban_sdk::Val>,
+    {
+        let storage = self.storage().persistent();
+        storage.set(key, val);
+        storage.extend_ttl(key, TTL_THRESHOLD_LEDGERS, TTL_EXTEND_TO_LEDGERS);
+    }
+}
+
 /// Current storage schema version for migration compatibility.
 ///
 /// This version number should be incremented whenever breaking changes
