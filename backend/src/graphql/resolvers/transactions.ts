@@ -1,5 +1,6 @@
 import { paginateArray } from '../../lib/pagination';
 import { mockGroups, mockMembers, mockTransactions } from '../../fixtures/mock_data';
+import { normalizePaginationParams, GraphQLContext } from './shared';
 
 import type { OffsetParams } from '../../lib/pagination';
 import type { Transaction } from '../../models';
@@ -14,11 +15,7 @@ export const transactionResolvers = {
         ? mockTransactions.filter((t) => t.groupId === groupId)
         : mockTransactions;
 
-      const params: OffsetParams = {
-        limit: Math.min(100, Math.max(1, limit ?? 20)),
-        offset: Math.max(0, offset ?? 0),
-      };
-
+      const params = normalizePaginationParams(limit, offset);
       return paginateArray(filtered, params).data;
     },
     transaction: (_: unknown, { id }: { id: string }) =>
@@ -26,7 +23,13 @@ export const transactionResolvers = {
   },
 
   Transaction: {
-    group: (tx: Transaction) => mockGroups.find((g) => g.id === tx.groupId) ?? null,
-    member: (tx: Transaction) => mockMembers.find((m) => m.address === tx.memberAddress) ?? null,
+    group: (tx: Transaction, _args: unknown, context: GraphQLContext) => {
+      // Use DataLoader to batch group lookups
+      return context.loaders.groupLoader.load(tx.groupId);
+    },
+    member: (tx: Transaction, _args: unknown, context: GraphQLContext) => {
+      // Use DataLoader to batch member lookups by address
+      return context.loaders.memberByAddressLoader.load(tx.memberAddress);
+    },
   },
 };
