@@ -58,6 +58,26 @@ Performs vulnerability audits on Rust (`cargo audit`) and Node (`npm audit`) dep
 ./scripts/pre-push-audit.sh
 ```
 
+### `gitleaks.sh`
+Scans the repository for leaked secrets using [gitleaks](https://github.com/gitleaks/gitleaks). Runs against full history by default, or staged changes only with `--staged`.
+
+```bash
+./scripts/gitleaks.sh               # full history scan
+./scripts/gitleaks.sh --staged      # staged changes only
+```
+
+See [docs/secret-scanning.md](../docs/secret-scanning.md) for installation instructions.
+
+### `npm-audit.sh`
+Runs `pnpm audit --audit-level=high` across all workspaces and exits non-zero on any HIGH or CRITICAL finding.
+
+```bash
+./scripts/npm-audit.sh
+./scripts/npm-audit.sh --json       # write JSON report to pnpm-audit.json
+```
+
+See [docs/npm-dependency-audit.md](../docs/npm-dependency-audit.md) for the triage policy and accepted-risk register.
+
 ## Other Scripts
 
 The table below lists every remaining script in this directory. Each script's header comment has the full usage and environment variables.

@@ -41,6 +41,27 @@ This repository runs the following checks on every PR and push:
 
 PRs targeting `main` or `develop` are **blocked** from merging if any **critical** or **high** severity finding is detected. Findings are visible in the repository's [Security tab](../../security/code-scanning).
 
+## Local Security Scripts
+
+Run these scripts locally before pushing to catch issues early. They mirror the CI checks but are optimised for fast developer feedback.
+
+| Script | Purpose | Docs |
+| ------ | ------- | ---- |
+| `scripts/gitleaks.sh` | Scan repository history (or staged changes) for secrets | [docs/secret-scanning.md](docs/secret-scanning.md) |
+| `scripts/npm-audit.sh` | `pnpm audit --audit-level=high` across all workspaces | [docs/npm-dependency-audit.md](docs/npm-dependency-audit.md) |
+| `scripts/cargo-audit.sh` | `cargo audit --deny warnings` for Rust contracts | [.cargo/audit.toml](.cargo/audit.toml) |
+| `scripts/pre-push-audit.sh` | Combined npm + cargo audit gate (runs both above) | [docs/dependency-update-policy.md](docs/dependency-update-policy.md) |
+
+```bash
+# Quick local security sweep before pushing
+./scripts/gitleaks.sh               # secret scan (full history)
+./scripts/npm-audit.sh              # Node dependency vulnerabilities
+./scripts/cargo-audit.sh            # Rust dependency vulnerabilities
+./scripts/pre-push-audit.sh         # combined npm + cargo (same as pre-push hook)
+```
+
+The pre-push git hook (`.husky/pre-push`) runs `pre-push-audit.sh` automatically. The pre-commit hook runs `gitleaks protect --staged`. See [docs/secret-scanning.md](docs/secret-scanning.md) for gitleaks installation.
+
 ## Secrets Management
 
 - Never commit secrets, private keys, or mnemonics
