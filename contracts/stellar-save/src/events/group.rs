@@ -1,3 +1,4 @@
+use super::topics;
 use soroban_sdk::{contracttype, Address, Env, String};
 
 pub const GROUP_SCHEMA_VERSION: u32 = 1;
@@ -140,7 +141,7 @@ pub fn emit_group_created(
     created_at: u64,
 ) {
     env.events().publish(
-        ("group_created",),
+        (topics::GROUP_CREATED,),
         GroupCreated {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -161,7 +162,7 @@ pub fn emit_member_joined(
     joined_at: u64,
 ) {
     env.events().publish(
-        ("member_joined",),
+        (topics::MEMBER_JOINED,),
         MemberJoined {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -180,7 +181,7 @@ pub fn emit_member_left(
     left_at: u64,
 ) {
     env.events().publish(
-        ("member_left",),
+        (topics::MEMBER_LEFT,),
         MemberLeft {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -200,7 +201,7 @@ pub fn emit_member_removed(
     removed_at: u64,
 ) {
     env.events().publish(
-        ("member_removed",),
+        (topics::MEMBER_REMOVED,),
         MemberRemoved {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -221,7 +222,7 @@ pub fn emit_group_completed(
     completed_at: u64,
 ) {
     env.events().publish(
-        ("group_completed",),
+        (topics::GROUP_COMPLETED,),
         GroupCompleted {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -242,7 +243,7 @@ pub fn emit_group_status_changed(
     changed_at: u64,
 ) {
     env.events().publish(
-        ("group_status_changed",),
+        (topics::GROUP_STATUS_CHANGED,),
         GroupStatusChanged {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -264,7 +265,7 @@ pub fn emit_group_metadata_updated(
     updated_at: u64,
 ) {
     env.events().publish(
-        ("group_metadata_updated",),
+        (topics::GROUP_METADATA_UPDATED,),
         GroupMetadataUpdated {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -279,7 +280,7 @@ pub fn emit_group_metadata_updated(
 
 pub fn emit_group_paused(env: &Env, group_id: u64, paused_by: Address, paused_at: u64) {
     env.events().publish(
-        ("group_paused",),
+        (topics::GROUP_PAUSED,),
         GroupPaused {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -291,7 +292,7 @@ pub fn emit_group_paused(env: &Env, group_id: u64, paused_by: Address, paused_at
 
 pub fn emit_group_unpaused(env: &Env, group_id: u64, unpaused_by: Address, unpaused_at: u64) {
     env.events().publish(
-        ("group_unpaused",),
+        (topics::GROUP_UNPAUSED,),
         GroupUnpaused {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -309,7 +310,7 @@ pub fn emit_member_invited(
     invited_at: u64,
 ) {
     env.events().publish(
-        ("member_invited",),
+        (topics::MEMBER_INVITED,),
         MemberInvited {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -328,7 +329,7 @@ pub fn emit_invitation_revoked(
     revoked_at: u64,
 ) {
     env.events().publish(
-        ("invitation_revoked",),
+        (topics::INVITATION_REVOKED,),
         InvitationRevoked {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -447,7 +448,7 @@ pub struct GroupActivated {
 
 pub fn emit_group_dissolved(env: &Env, group_id: u64, dissolved_at: u64, total_refunded: i128) {
     env.events().publish(
-        ("group_dissolved",),
+        (topics::GROUP_DISSOLVED,),
         GroupDissolved {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -465,7 +466,7 @@ pub fn emit_group_cloned(
     cloned_at: u64,
 ) {
     env.events().publish(
-        ("group_cloned",),
+        (topics::GROUP_CLONED,),
         GroupCloned {
             schema_version: GROUP_SCHEMA_VERSION,
             original_group_id,
@@ -486,7 +487,7 @@ pub fn emit_groups_merged(
     merged_at: u64,
 ) {
     env.events().publish(
-        ("groups_merged",),
+        (topics::GROUPS_MERGED,),
         GroupsMerged {
             schema_version: GROUP_SCHEMA_VERSION,
             merged_group_id,
@@ -501,7 +502,7 @@ pub fn emit_groups_merged(
 
 pub fn emit_group_archived(env: &Env, group_id: u64, archived_by: Address, archived_at: u64) {
     env.events().publish(
-        ("group_archived",),
+        (topics::GROUP_ARCHIVED,),
         GroupArchived {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -520,7 +521,7 @@ pub fn emit_group_rated(
     rated_at: u64,
 ) {
     env.events().publish(
-        ("group_rated",),
+        (topics::GROUP_RATED,),
         GroupRated {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -540,7 +541,7 @@ pub fn emit_milestone_reached(
     reached_at_cycle: u32,
 ) {
     env.events().publish(
-        ("milestone_reached",),
+        (topics::MILESTONE_REACHED,),
         MilestoneReached {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -559,7 +560,7 @@ pub fn emit_member_referred(
     referred_at: u64,
 ) {
     env.events().publish(
-        ("member_referred",),
+        (topics::MEMBER_REFERRED,),
         MemberReferred {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -578,7 +579,7 @@ pub fn emit_reward_claimed(
     claimed_at: u64,
 ) {
     env.events().publish(
-        ("reward_claimed",),
+        (topics::REWARD_CLAIMED,),
         RewardClaimed {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
@@ -591,7 +592,7 @@ pub fn emit_reward_claimed(
 
 pub fn emit_group_activated(env: &Env, group_id: u64, timestamp: u64, member_count: u32) {
     env.events().publish(
-        ("group_activated",),
+        (topics::GROUP_ACTIVATED,),
         GroupActivated {
             schema_version: GROUP_SCHEMA_VERSION,
             group_id,
