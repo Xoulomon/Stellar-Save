@@ -15,6 +15,7 @@ import { Skeleton } from '../Skeleton/Skeleton';
 import type { ActivityItem, ActivityFeedFilter } from '../../hooks/useActivityFeed';
 import type { AppEvent, EventType } from '../../types/events';
 import './ActivityFeed.css';
+import { formatAddress } from '@shared-utils/formatting';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -114,7 +115,7 @@ function formatXlm(stroops: bigint): string {
 
 function shortenAddress(address: string): string {
   if (!address || address.length < 10) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return formatAddress(address, { ellipsis: '…' });
 }
 
 // ─── Activity item renderer ───────────────────────────────────────────────────

@@ -43,3 +43,10 @@ logs/
 # Drill reports live in docs/releases/ only (#1937)
 /ssl_drill_report.json
 /tests/failover-results.json
+
+# Build output and backups — never commit (#2302)
+dist/
+**/dist/
+*.bak
+*.backup
+*.orig
