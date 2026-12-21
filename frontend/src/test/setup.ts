@@ -7,6 +7,7 @@
  */
 
 import '@testing-library/jest-dom';
+import '../i18n';
 import { toHaveNoViolations } from 'jest-axe';
 
 import { server } from '../__mocks__/msw/server';

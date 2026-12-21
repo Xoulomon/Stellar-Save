@@ -69,5 +69,17 @@
     "topContributors": "⭐ Meilleurs contributeurs",
     "noData": "Aucune donnée disponible",
     "updated": "Mis à jour à {{time}}"
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "description": "Oups ! La page que vous cherchez n'existe pas ou a été déplacée.",
+    "goHome": "Retour à l'accueil",
+    "learnAbout": "En savoir plus sur nous"
+  },
+  "errorPage": {
+    "title": "OUPS... Une erreur s'est produite",
+    "description": "Une erreur inattendue s'est produite. Veuillez réessayer plus tard.",
+    "goHome": "Aller à l'accueil",
+    "retry": "Réessayer"
   }
 }

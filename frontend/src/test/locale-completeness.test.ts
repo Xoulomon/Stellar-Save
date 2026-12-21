@@ -133,6 +133,14 @@ const requiredPaths = [
   'leaderboard.topContributors',
   'leaderboard.noData',
   'leaderboard.updated',
+  'notFound.title',
+  'notFound.description',
+  'notFound.goHome',
+  'notFound.learnAbout',
+  'errorPage.title',
+  'errorPage.description',
+  'errorPage.goHome',
+  'errorPage.retry',
 ];
 
 // ── Tests ─────────────────────────────────────────────────────────────────────

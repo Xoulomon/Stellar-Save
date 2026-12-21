@@ -1,4 +1,5 @@
 import { Box, Stack, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { errorIllustration, OptimizedImage } from '../assets';
@@ -9,6 +10,7 @@ export default function ErrorPage() {
     window.location.reload();
   };
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const handleGoHome = () => {
     navigate('/');
   };
@@ -32,26 +34,23 @@ export default function ErrorPage() {
         }}
       >
         <Stack spacing={0} alignItems="center">
-          <OptimizedImage
-            {...errorIllustration}
-            style={{ width: '100%', maxWidth: 400 }}
-          />
+          <OptimizedImage {...errorIllustration} style={{ width: '100%', maxWidth: 400 }} />
 
           <Box sx={{ position: 'relative', top: '-30px', textAlign: 'center' }}>
             <Typography variant="h2" gutterBottom>
-              UPS... Something Went Wrong
+              {t('errorPage.title')}
             </Typography>
 
             <Typography color="text.secondary" sx={{ mt: 1, mb: 4 }}>
-              An unexpected error has occurred. Please try again later.
+              {t('errorPage.description')}
             </Typography>
 
             <Box sx={{ display: 'flex', justifyContent: 'center', gap: 2 }}>
               <AppButton onClick={handleGoHome} size="large">
-                Go to Home
+                {t('errorPage.goHome')}
               </AppButton>
               <AppButton onClick={handleRetryClick} size="large">
-                Retry
+                {t('errorPage.retry')}
               </AppButton>
             </Box>
           </Box>
