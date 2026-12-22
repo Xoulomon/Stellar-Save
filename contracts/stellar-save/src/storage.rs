@@ -155,14 +155,8 @@ pub enum StorageKey {
     /// Member profile: join date and contribution history.
     MbrProf(u64, Address),
 
-    /// Whether the member has contributed in the current cycle.
-    MbrCStat(u64, Address),
-
     /// Payout turn order and eligibility status.
     MbrPElig(u64, Address),
-
-    /// Total amount contributed by the member across all cycles.
-    MbrTotC(u64, Address),
 
     /// Whether the member has claimed their completion reward.
     MbrRwdC(u64, Address),
@@ -259,12 +253,6 @@ pub enum StorageKey {
     DspCount(u64),
 
     // ── Per-user tracking ────────────────────────────────────────────────────
-    /// Ledger timestamp of a user's last group creation.
-    UsrLastC(Address),
-
-    /// Ledger timestamp of a user's last group join.
-    UsrLastJ(Address),
-
     /// All group ids a user is a member of.
     UsrGrps(Address),
 }
@@ -276,9 +264,7 @@ pub enum StorageKey {
 /// These are part of the storage encoding: do not renumber existing values.
 pub const CNT_NEXT_GROUP_ID: u32 = 0;
 pub const CNT_TOTAL_GROUPS: u32 = 1;
-pub const CNT_ACTIVE_GROUPS: u32 = 2;
 pub const CNT_TOTAL_MEMBERS: u32 = 3;
-pub const CNT_CONTRACT_VERSION: u32 = 4;
 
 /// Utility functions for creating storage keys with consistent formatting.
 ///
@@ -371,19 +357,9 @@ impl StorageKeyBuilder {
         StorageKey::MbrProf(group_id, address)
     }
 
-    /// Creates a key for tracking member contribution status.
-    pub fn member_contribution_status(group_id: u64, address: Address) -> StorageKey {
-        StorageKey::MbrCStat(group_id, address)
-    }
-
     /// Creates a key for member payout eligibility.
     pub fn member_payout_eligibility(group_id: u64, address: Address) -> StorageKey {
         StorageKey::MbrPElig(group_id, address)
-    }
-
-    /// Creates a key for member total contributions.
-    pub fn member_total_contributions(group_id: u64, address: Address) -> StorageKey {
-        StorageKey::MbrTotC(group_id, address)
     }
 
     /// Creates a key for tracking whether a member has claimed their completion reward.
@@ -501,19 +477,9 @@ impl StorageKeyBuilder {
         StorageKey::Counter(CNT_TOTAL_GROUPS)
     }
 
-    /// Creates a key for active groups counter.
-    pub fn active_groups() -> StorageKey {
-        StorageKey::Counter(CNT_ACTIVE_GROUPS)
-    }
-
     /// Creates a key for total members counter.
     pub fn total_members() -> StorageKey {
         StorageKey::Counter(CNT_TOTAL_MEMBERS)
-    }
-
-    /// Creates a key for contract version.
-    pub fn contract_version() -> StorageKey {
-        StorageKey::Counter(CNT_CONTRACT_VERSION)
     }
 
     /// Creates a key for the global contract configuration.
@@ -566,148 +532,11 @@ impl StorageKeyBuilder {
         StorageKey::AlwdToks
     }
 
-    /// Creates a key storing the timestamp of a user's last group creation.
-    pub fn user_last_creation(user: Address) -> StorageKey {
-        StorageKey::UsrLastC(user)
-    }
-
-    /// Creates a key storing the timestamp of a user's last group join action.
-    pub fn user_last_join(user: Address) -> StorageKey {
-        StorageKey::UsrLastJ(user)
-    }
-
     /// Creates a key storing a user's joined groups list.
     pub fn user_member_groups(user: Address) -> StorageKey {
         StorageKey::UsrGrps(user)
     }
 }
-/// Constants for storage key prefixes used in string representations.
-///
-/// These constants ensure consistent key naming across the contract
-/// and can be used for debugging or external tooling.
-pub mod key_prefixes {
-    /// Group data key prefix
-    pub const GROUP: &str = "GROUP";
-
-    /// Group members list prefix
-    pub const GROUP_MEMBERS: &str = "GROUP_MEMBERS";
-
-    /// Group status prefix
-    pub const GROUP_STATUS: &str = "GROUP_STATUS";
-
-    /// Member profile prefix
-    pub const MEMBER: &str = "MEMBER";
-
-    /// Member contribution status prefix
-    pub const MEMBER_CONTRIB: &str = "MEMBER_CONTRIB";
-
-    /// Member payout eligibility prefix
-    pub const MEMBER_PAYOUT: &str = "MEMBER_PAYOUT";
-
-    /// Individual contribution prefix
-    pub const CONTRIB: &str = "CONTRIB";
-
-    /// Cycle total contributions prefix
-    pub const CONTRIB_TOTAL: &str = "CONTRIB_TOTAL";
-
-    /// Cycle contributor count prefix
-    pub const CONTRIB_COUNT: &str = "CONTRIB_COUNT";
-
-    /// Payout record prefix
-    pub const PAYOUT: &str = "PAYOUT";
-
-    /// Payout recipient prefix
-    pub const PAYOUT_RECIPIENT: &str = "PAYOUT_RECIPIENT";
-
-    /// Payout status prefix
-    pub const PAYOUT_STATUS: &str = "PAYOUT_STATUS";
-
-    /// Counter prefix
-    pub const COUNTER: &str = "COUNTER";
-}
-
-/// Storage layout documentation and access patterns.
-///
-/// # Storage Organization
-///
-/// The contract uses a hierarchical key structure to organize data:
-///
-/// ## Group Storage (`Grp*` variants)
-/// - `GROUP_{id}`: Complete group data (configuration, state)
-/// - `GROUP_MEMBERS_{id}`: List of member addresses
-/// - `GROUP_STATUS_{id}`: Current group status
-/// - `GROUP_ARCHIVED_{id}`: Boolean flag indicating whether the group has been archived
-///
-/// Archived groups are excluded from `list_groups()` by default and are only
-/// visible via `list_archived_groups()`. Archiving is a one-way, creator-only
-/// operation available after a group reaches a terminal state (Completed or Cancelled).
-///
-/// ## Member Storage (`Mbr*` variants)
-/// - `MEMBER_{group_id}_{address}`: Member profile (join date, status)
-/// - `MEMBER_CONTRIB_{group_id}_{address}`: Current cycle contribution status
-/// - `MEMBER_PAYOUT_{group_id}_{address}`: Payout eligibility and turn order
-/// - `MEMBER_TOTAL_CONTRIB_{group_id}_{address}`: Total contributions across all cycles
-///
-/// ## Contribution Storage (`Contrib`, `Cyc*`, `C*` variants)
-/// - `CONTRIB_{group_id}_{cycle}_{address}`: Individual contribution amount and timestamp
-/// - `CONTRIB_TOTAL_{group_id}_{cycle}`: Total pool for the cycle
-/// - `CONTRIB_COUNT_{group_id}_{cycle}`: Number of contributors in the cycle
-///
-/// ## Payout Storage (`Payout`, `Pay*` variants)
-/// - `PAYOUT_{group_id}_{cycle}`: Complete payout record
-/// - `PAYOUT_RECIPIENT_{group_id}_{cycle}`: Recipient address for quick lookup
-/// - `PAYOUT_STATUS_{group_id}_{cycle}`: Payout execution status
-///
-/// ## Counter Storage (`Cnt*` and global variants)
-/// - `COUNTER_GROUP_ID`: Next available group ID
-/// - `COUNTER_TOTAL_GROUPS`: Total groups created
-/// - `COUNTER_ACTIVE_GROUPS`: Currently active groups
-/// - `COUNTER_TOTAL_MEMBERS`: Total members across all groups
-/// - `COUNTER_VERSION`: Contract version for upgrades
-/// - `COUNTER_GROUP_BALANCE_{id}`: Current balance for a group
-/// - `COUNTER_GROUP_PAID_OUT_{id}`: Total paid out for a group
-/// - `COUNTER_EMERGENCY_PAUSE`: Global pause flag
-/// - `COUNTER_STORAGE_VERSION`: Storage schema version for migrations
-///
-/// ## User Storage (`Usr*` variants)
-/// - `USER_LAST_CREATION_{address}`: Last group creation timestamp
-/// - `USER_LAST_JOIN_{address}`: Last group join timestamp
-///
-/// # Access Patterns
-///
-/// - **Fast lookups**: O(1) for individual records using direct keys
-/// - **Range queries**: Supported for cycles and members within a group
-/// - **Aggregations**: Counters enable O(1) access to totals
-/// - **Iteration**: Member lists and contribution records support enumeration
-pub struct StorageLayout;
-
-impl StorageLayout {
-    /// Returns documentation about the storage layout.
-    pub fn documentation() -> &'static str {
-        "Stellar-Save uses a hierarchical key structure with categories: Group, Member, Contribution, Payout, Counter, and User. Each category has optimized access patterns for its specific use case."
-    }
-
-    /// Returns the total number of storage key categories.
-    pub fn key_categories() -> usize {
-        6 // Group, Member, Contribution, Payout, Counter, User
-    }
-
-    /// Returns the estimated storage overhead per group.
-    pub fn estimated_overhead_per_group() -> &'static str {
-        "Approximately 6-11 storage entries per group (group data, members list, status, balance, paid_out, archived flag)"
-    }
-
-    /// Returns the estimated storage overhead per member.
-    pub fn estimated_overhead_per_member() -> &'static str {
-        "Approximately 4 storage entries per member per group (profile, contribution status, payout eligibility, total contributions)"
-    }
-
-    /// Returns the estimated storage overhead per cycle.
-    pub fn estimated_overhead_per_cycle() -> &'static str {
-        "Approximately 3 storage entries per cycle (cycle total, contributor count, payout record)"
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -749,13 +578,10 @@ mod tests {
         let address = Address::generate(&env);
 
         let profile_key = StorageKeyBuilder::member_profile(group_id, address.clone());
-        let contrib_key = StorageKeyBuilder::member_contribution_status(group_id, address.clone());
         let payout_key = StorageKeyBuilder::member_payout_eligibility(group_id, address.clone());
 
         // Verify all keys are different
-        assert_ne!(profile_key, contrib_key);
         assert_ne!(profile_key, payout_key);
-        assert_ne!(contrib_key, payout_key);
 
         // Verify they contain the correct data
         match profile_key {
@@ -823,18 +649,10 @@ mod tests {
     fn test_counter_key_builders() {
         let next_id_key = StorageKeyBuilder::next_group_id();
         let total_groups_key = StorageKeyBuilder::total_groups();
-        let active_groups_key = StorageKeyBuilder::active_groups();
         let total_members_key = StorageKeyBuilder::total_members();
-        let version_key = StorageKeyBuilder::contract_version();
 
         // Verify all keys are different
-        let keys = [
-            &next_id_key,
-            &total_groups_key,
-            &active_groups_key,
-            &total_members_key,
-            &version_key,
-        ];
+        let keys = [&next_id_key, &total_groups_key, &total_members_key];
 
         for i in 0..keys.len() {
             for j in i + 1..keys.len() {
@@ -895,39 +713,6 @@ mod tests {
     }
 
     #[test]
-    fn test_storage_layout_documentation() {
-        let doc = StorageLayout::documentation();
-        assert!(!doc.is_empty());
-        assert!(doc.contains("hierarchical"));
-        assert!(doc.contains("key structure"));
-    }
-
-    #[test]
-    fn test_storage_layout_categories() {
-        assert_eq!(StorageLayout::key_categories(), 6);
-    }
-
-    #[test]
-    fn test_user_key_builders() {
-        let env = Env::default();
-        let user = Address::generate(&env);
-
-        let creation_key = StorageKeyBuilder::user_last_creation(user.clone());
-        let join_key = StorageKeyBuilder::user_last_join(user.clone());
-
-        // Verify keys are different
-        assert_ne!(creation_key, join_key);
-
-        // Verify they contain the correct data
-        match creation_key {
-            StorageKey::UsrLastC(addr) => {
-                assert_eq!(addr, user);
-            }
-            _ => panic!("Wrong key type"),
-        }
-    }
-
-    #[test]
     fn test_group_balance_and_payout_keys() {
         let group_id = 42;
 
@@ -975,24 +760,6 @@ mod tests {
     }
 
     #[test]
-    fn test_member_total_contributions_key() {
-        let env = Env::default();
-        let group_id = 1;
-        let address = Address::generate(&env);
-
-        let total_contrib_key =
-            StorageKeyBuilder::member_total_contributions(group_id, address.clone());
-
-        match total_contrib_key {
-            StorageKey::MbrTotC(id, addr) => {
-                assert_eq!(id, group_id);
-                assert_eq!(addr, address);
-            }
-            _ => panic!("Wrong key type"),
-        }
-    }
-
-    #[test]
     fn test_storage_key_uniqueness_across_groups() {
         let key1 = StorageKeyBuilder::group_data(1);
         let key2 = StorageKeyBuilder::group_data(2);
@@ -1011,16 +778,6 @@ mod tests {
         assert_ne!(key1, key2);
         assert_ne!(key1, key3);
         assert_ne!(key2, key3);
-    }
-
-    #[test]
-    fn test_key_prefixes_constants() {
-        assert_eq!(key_prefixes::GROUP, "GROUP");
-        assert_eq!(key_prefixes::GROUP_MEMBERS, "GROUP_MEMBERS");
-        assert_eq!(key_prefixes::MEMBER, "MEMBER");
-        assert_eq!(key_prefixes::CONTRIB, "CONTRIB");
-        assert_eq!(key_prefixes::PAYOUT, "PAYOUT");
-        assert_eq!(key_prefixes::COUNTER, "COUNTER");
     }
 
     #[test]
@@ -1045,7 +802,7 @@ mod tests {
     ///
     /// Kept as an explicit list so a newly added variant with an over-long name
     /// fails this test rather than silently costing an extra host object.
-    const VARIANT_NAMES: [&str; 50] = [
+    const VARIANT_NAMES: [&str; 46] = [
         "Grp",
         "GrpMbrs",
         "GrpSeq",
@@ -1061,9 +818,7 @@ mod tests {
         "GrpDspV",
         "GrpBid",
         "MbrProf",
-        "MbrCStat",
         "MbrPElig",
-        "MbrTotC",
         "MbrRwdC",
         "MbrPen",
         "MbrStrk",
@@ -1093,8 +848,6 @@ mod tests {
         "AlwdToks",
         "DlExt",
         "DspCount",
-        "UsrLastC",
-        "UsrLastJ",
         "UsrGrps",
     ];
 
@@ -1145,10 +898,6 @@ mod tests {
         assert_ne!(
             StorageKeyBuilder::payout_record(1, 0),
             StorageKeyBuilder::payout_status(1, 0)
-        );
-        assert_ne!(
-            StorageKeyBuilder::user_last_creation(address.clone()),
-            StorageKeyBuilder::user_last_join(address)
         );
     }
 

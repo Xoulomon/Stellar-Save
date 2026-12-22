@@ -10,10 +10,7 @@
 
 use soroban_sdk::{contracttype, Env, Vec};
 
-use crate::{
-    group::{Group, GroupStatus},
-    storage::StorageKeyBuilder,
-};
+use crate::{group::Group, storage::StorageKeyBuilder};
 
 /// Sort order for `search_groups` results.
 #[contracttype]
@@ -287,7 +284,10 @@ fn sort_by_member_count(env: &Env, groups: &Vec<Group>, descending: bool) -> Sea
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{group::Group, storage::StorageKeyBuilder};
+    use crate::{
+        group::{Group, GroupStatus},
+        storage::StorageKeyBuilder,
+    };
     use soroban_sdk::{testutils::Address as _, Address, Env};
 
     /// Helper: write a minimal group directly into storage.
