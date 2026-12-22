@@ -1,6 +1,7 @@
 import { config } from './config';
 import { fraudDetectionService } from './fraud_detection_service';
 import { logger } from './logger';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 export class FraudDetectionWorker {
   private intervalId?: NodeJS.Timer;
@@ -11,7 +12,7 @@ export class FraudDetectionWorker {
     // Run first scan immediately
     await this.runScan();
     // Then schedule periodic scans
-    this.intervalId = setInterval(() => this.runScan(), this.scanIntervalMinutes * 60 * 1000);
+    this.intervalId = setInterval(() => this.runScan(), this.scanIntervalMinutes * MS_PER_MINUTE);
   }
 
   private async runScan() {

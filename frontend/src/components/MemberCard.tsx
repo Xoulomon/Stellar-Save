@@ -1,10 +1,7 @@
 import React, { useState } from 'react';
 import { copyToClipboard } from '../lib/clipboard';
 import { MemberCardData, MemberStatus } from '../types/contribution';
-
-function formatAddress(address: string): string {
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
-}
+import { formatAddress } from '@shared-utils/formatting';
 
 function formatDate(date: Date): string {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

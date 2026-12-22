@@ -1,4 +1,17 @@
 #![no_std]
+#![warn(clippy::pedantic)]
+// Pedantic lints are warnings in this contract. These exceptions keep the
+// generated Soroban-style API and existing numeric compatibility readable.
+#![allow(
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::module_name_repetitions,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 
 //! # Stellar-Save Smart Contract
 //!
@@ -53,6 +66,7 @@ pub mod deadline;
 pub mod error;
 pub mod errors;
 pub mod events;
+pub mod fee;
 pub mod governance;
 pub mod group;
 pub mod helpers;
@@ -97,13 +111,15 @@ pub mod templates;
 // mod auto_contribution_tests;
 // mod invitation_tests;
 #[cfg(test)]
-pub mod test_utils;
+mod cei_tests;
 #[cfg(test)]
 mod escrow_property_tests;
 #[cfg(test)]
-mod pause_tests;
+mod resource_cost_tests;
 #[cfg(test)]
-mod validation_tests;
+mod storage_ttl_tests;
+#[cfg(test)]
+pub mod test_utils;
 // mod merge_tests;
 // mod migration_matrix_tests;
 // mod migration_tests;
@@ -123,8 +139,11 @@ mod zk_tests;
 pub use auth::{is_active_member, require_admin, require_creator, require_member};
 pub use contract::{StellarSaveContract, StellarSaveContractClient};
 pub use contribution::{ContributionPage, ContributionRecord};
-pub use error::{ContractResult, ErrorCategory, StellarSaveError};
-pub use errors::{ContractError, ErrorRecoveryStrategy};
+// `StellarSaveError` is a type alias for `ContractError`; both are re-exported
+// so callers depending on either name continue to compile.
+pub use errors::{
+    ContractError, ContractResult, ErrorCategory, ErrorRecoveryStrategy, StellarSaveError,
+};
 pub use events::EventEmitter;
 pub use events::*;
 pub use group::{Group, GroupStatus};

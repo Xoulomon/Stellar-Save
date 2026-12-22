@@ -69,5 +69,17 @@
     "topContributors": "⭐ Top Contributors",
     "noData": "No data available",
     "updated": "Updated {{time}}"
+  },
+  "notFound": {
+    "title": "Page Not Found",
+    "description": "Oops! The page you're looking for doesn't exist or has been moved.",
+    "goHome": "Go Back Home",
+    "learnAbout": "Learn About Us"
+  },
+  "errorPage": {
+    "title": "UPS... Something Went Wrong",
+    "description": "An unexpected error has occurred. Please try again later.",
+    "goHome": "Go to Home",
+    "retry": "Retry"
   }
 }

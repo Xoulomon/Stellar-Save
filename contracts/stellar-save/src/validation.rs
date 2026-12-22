@@ -1,10 +1,7 @@
 //! Centralized validation for savings-group parameters.
 
-use crate::constants::{
-    DEFAULT_MAX_CONTRIBUTION, DEFAULT_MAX_CYCLE_DURATION, MAX_GROUP_GRACE_PERIOD_SECONDS,
-    MAX_MEMBERS, MIN_GROUP_MEMBERS,
-};
-use crate::error::StellarSaveError;
+use crate::constants::{MAX_GROUP_GRACE_PERIOD_SECONDS, MAX_MEMBERS, MIN_GROUP_MEMBERS};
+use crate::errors::ContractError as StellarSaveError;
 use crate::types::ContractConfig;
 use soroban_sdk::Vec;
 

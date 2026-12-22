@@ -19,7 +19,6 @@ References
 - docs/notification-service.md (this file)
 - docs/api-reference.md
 
-TODO: paste content from the old NOTIFICATION_SERVICE_INTEGRATION.md here when available.
 # Notification Service Implementation (Issue #557)
 
 ## Overview

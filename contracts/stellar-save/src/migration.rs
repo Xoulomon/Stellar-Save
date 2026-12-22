@@ -1,5 +1,6 @@
+use crate::storage::PersistentWrite;
 use crate::{
-    error::StellarSaveError,
+    errors::ContractError as StellarSaveError,
     storage::{StorageKeyBuilder, STORAGE_VERSION},
 };
 use soroban_sdk::{symbol_short, Address, Env, Symbol};
@@ -45,9 +46,7 @@ pub fn migrate(env: &Env) -> Result<(), StellarSaveError> {
     // }
 
     // Update storage version to current
-    env.storage()
-        .persistent()
-        .set(&version_key, &STORAGE_VERSION);
+    env.set_persistent(&version_key, &STORAGE_VERSION);
 
     Ok(())
 }
@@ -66,13 +65,13 @@ fn migrate_v1_to_v2(env: &Env) -> Result<(), StellarSaveError> {
     // Set emergency pause to false (not paused)
     let pause_key = StorageKeyBuilder::emergency_pause();
     if !env.storage().persistent().has(&pause_key) {
-        env.storage().persistent().set(&pause_key, &false);
+        env.set_persistent(&pause_key, &false);
     }
 
     // Initialize reentrancy guard to false (not locked)
     let guard_key = StorageKeyBuilder::reentrancy_guard();
     if !env.storage().persistent().has(&guard_key) {
-        env.storage().persistent().set(&guard_key, &false);
+        env.set_persistent(&guard_key, &false);
     }
 
     // Migrate existing groups to ensure they have all required v2 fields
@@ -105,13 +104,13 @@ fn migrate_group_v1_to_v2(env: &Env, group_id: u64) -> Result<(), StellarSaveErr
     // Initialize group balance if not present
     let balance_key = StorageKeyBuilder::group_balance(group_id);
     if !env.storage().persistent().has(&balance_key) {
-        env.storage().persistent().set(&balance_key, &0i128);
+        env.set_persistent(&balance_key, &0i128);
     }
 
     // Initialize total paid out if not present
     let paid_out_key = StorageKeyBuilder::group_total_paid_out(group_id);
     if !env.storage().persistent().has(&paid_out_key) {
-        env.storage().persistent().set(&paid_out_key, &0i128);
+        env.set_persistent(&paid_out_key, &0i128);
     }
 
     Ok(())
@@ -126,9 +125,7 @@ pub fn initialize_storage_version(env: &Env) {
 
     // Only set if not already present (avoid overwriting during upgrades)
     if !env.storage().persistent().has(&version_key) {
-        env.storage()
-            .persistent()
-            .set(&version_key, &STORAGE_VERSION);
+        env.set_persistent(&version_key, &STORAGE_VERSION);
     }
 }
 
@@ -606,10 +603,10 @@ pub fn initialize_contract_version(env: &Env) {
 pub fn require_upgrade_version_guard(
     env: &Env,
     new_version: u32,
-) -> Result<(), crate::error::StellarSaveError> {
+) -> Result<(), crate::errors::ContractError> {
     let current = get_contract_version(env);
     if new_version <= current {
-        return Err(crate::error::StellarSaveError::InvalidState);
+        return Err(crate::errors::ContractError::InvalidState);
     }
     Ok(())
 }
@@ -642,7 +639,7 @@ pub fn execute_upgrade(
     admin: Address,
     new_wasm: soroban_sdk::BytesN<32>,
     new_version: u32,
-) -> Result<(), crate::error::StellarSaveError> {
+) -> Result<(), crate::errors::ContractError> {
     let old_version = get_contract_version(env);
 
     // Guard: reject downgrade or double-upgrade

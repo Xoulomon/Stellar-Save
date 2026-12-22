@@ -2,14 +2,19 @@
  * Middleware for caching analytics GET requests
  */
 import { logger } from './logger';
+import { config } from './config';
 import { createRateLimiterMiddleware } from './rate_limiter';
 import * as redis from './redis';
 import { CacheKeyBuilder } from './lib/cache-key-builder';
 import { CACHE_TTL_SECONDS } from './lib/cache-config';
-import { invalidateAnalyticsCacheByDate as invalidateAnalyticsCacheByDateService } from './analytics_service';
+import {
+  invalidateAnalyticsCacheByDate as invalidateAnalyticsCacheByDateService,
+  invalidateAnalyticsCache as invalidateAnalyticsCacheService,
+} from './analytics_service';
 
 import type { RateLimiterOptions } from './rate_limiter';
 import type { Request, Response, NextFunction } from 'express';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 
 export function createAnalyticsCacheMiddleware(ttlSeconds: number = CACHE_TTL_SECONDS.ANALYTICS_HTTP_RESPONSE) {
@@ -57,11 +62,11 @@ export function createAnalyticsCacheMiddleware(ttlSeconds: number = CACHE_TTL_SE
 export function createAnalyticsRateLimiter() {
   const options: RateLimiterOptions = {
     ipPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 300, // 300 requests per minute for IPs
     },
     userPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 600, // 600 requests per minute for authenticated users
     },
   };
@@ -76,11 +81,11 @@ export function createAnalyticsRateLimiter() {
 export function createAnalyticsWriteRateLimiter() {
   const options: RateLimiterOptions = {
     ipPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 50, // 50 write requests per minute for IPs
     },
     userPolicy: {
-      windowMs: 60 * 1000, // 1 minute
+      windowMs: MS_PER_MINUTE, // 1 minute
       max: 100, // 100 write requests per minute for authenticated users
     },
   };
@@ -107,11 +112,7 @@ export function createAnalyticsMiddlewareStack() {
  * Invalidate cache for analytics data
  */
 export async function invalidateAnalyticsCache(pattern: string = 'http_cache:/analytics/*') {
-  try {
-    await redis.delPattern(pattern);
-  } catch (error) {
-    logger.error('Error invalidating analytics cache:', error);
-  }
+  await invalidateAnalyticsCacheService(pattern);
 }
 
 /**

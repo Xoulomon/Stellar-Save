@@ -1,5 +1,6 @@
 import { useForm } from 'react-hook-form';
 import './GroupComments.css';
+import { formatAddress } from '@shared-utils/formatting';
 
 export interface Comment {
   id: string;
@@ -42,7 +43,7 @@ function formatTimestamp(date: Date): string {
 
 function shortAddress(address: string): string {
   if (address.length <= 12) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return formatAddress(address, { ellipsis: '…' });
 }
 
 interface CommentFormValues {

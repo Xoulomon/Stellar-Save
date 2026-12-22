@@ -12,9 +12,12 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { config } from '../config';
 import { logger } from '../logger';
 import { jobRetryPolicy } from '../lib/retry_policies';
+import { runInTransaction } from '../lib/transactions';
+import { JobQueue, type JobQueueOptions } from '../lib/job_queue';
 import { WarehouseHandler } from './handlers/warehouse.handler';
+import { MS_PER_HOUR } from '../lib/time-units';
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let queue: JobQueue | null = null;
 let running = false;
 let lastExportedWindow: string | null = null;
 
@@ -33,6 +36,7 @@ export function computeExportWindow(now: number, intervalMs: number): string {
 export function resetWarehouseExportJobState(): void {
   running = false;
   lastExportedWindow = null;
+  queue = null;
 }
 
 export function startWarehouseExportJob(opts: {
@@ -42,7 +46,7 @@ export function startWarehouseExportJob(opts: {
   alertWebhook?: string;
 }): void {
   const bucket = opts.bucket || config.backup.bucket;
-  const intervalMs = opts.intervalMs ?? 60 * 60 * 1000;
+  const intervalMs = opts.intervalMs ?? MS_PER_HOUR;
 
   const s3 = new S3Client({ region: opts.region || config.aws.region });
   const handler = new WarehouseHandler({
@@ -51,38 +55,56 @@ export function startWarehouseExportJob(opts: {
     alertWebhook: opts.alertWebhook || config.backup.alertWebhookUrl,
   });
 
-  const run = async () => {
-    if (running) {
-      logger.warn('[warehouse-job] Skipping run: previous export still in progress');
-      return;
-    }
+  const queueOptions: JobQueueOptions = {
+    name: 'warehouse-export',
+    intervalMs,
+    retryPolicy: jobRetryPolicy,
+    deadLetter: {
+      enabled: true,
+      onDeadLetter: (job, err) => {
+        logger.error(
+          `[warehouse-job] Dead-lettered job ${job.id} (window ${job.payload.window}) after retries`,
+          err,
+        );
+      },
+    },
+    handler: async (job) => {
+      if (running) {
+        logger.warn('[warehouse-job] Skipping run: previous export still in progress');
+        return;
+      }
 
-    const window = computeExportWindow(Date.now(), intervalMs);
-    if (lastExportedWindow === window) {
-      logger.info(`[warehouse-job] Skipping run: window ${window} already exported`);
-      return;
-    }
+      const window = job.payload.window as string;
+      if (lastExportedWindow === window) {
+        logger.info(`[warehouse-job] Skipping run: window ${window} already exported`);
+        return;
+      }
 
-    running = true;
-    try {
-      await jobRetryPolicy.execute(() => handler.execute());
-      lastExportedWindow = window;
-    } catch (err) {
-      logger.error('[warehouse-job] Export failed after retries', err);
-    } finally {
-      running = false;
-    }
+      running = true;
+      try {
+        await jobRetryPolicy.execute(() =>
+          runInTransaction(async () => {
+            await handler.execute();
+            lastExportedWindow = window;
+          }),
+        );
+      } catch (err) {
+        logger.error('[warehouse-job] Export failed after retries', err);
+      } finally {
+        running = false;
+      }
+    },
   };
 
-  // Run once immediately, then on the interval
-  run().catch(() => {});
-  timer = setInterval(run, intervalMs);
+  queue = new JobQueue(queueOptions);
+  queue.enqueue({ window: computeExportWindow(Date.now(), intervalMs) });
+  queue.start();
   logger.info(`[warehouse-job] Scheduled every ${intervalMs / 1000}s → s3://${bucket}`);
 }
 
 export function stopWarehouseExportJob(): void {
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
+  if (queue) {
+    queue.stop();
+    queue = null;
   }
 }

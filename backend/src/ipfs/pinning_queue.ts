@@ -4,6 +4,9 @@ import { config } from '../config';
 import { logger } from '../logger';
 import redis from '../redis';
 
+// All environment access in this module goes through the validated `config`
+// module (see ../config.ts). Do not read process.env directly here.
+
 export type PinningJobStatus =
   'queued' | 'pinning' | 'pinned' | 'failed' | 'unpinning' | 'unpinned';
 

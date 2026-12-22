@@ -10,4 +10,4 @@ export {
   type GroupCycleStats,
   type SorobanSyncOptions,
   type SorobanSyncResult,
-} from '../analytics_service';
+} from '../modules/analytics';

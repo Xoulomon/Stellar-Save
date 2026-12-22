@@ -1,4 +1,5 @@
 import { Box, Stack, Typography } from '@mui/material';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { notFoundIllustration, OptimizedImage } from '../assets';
@@ -10,6 +11,7 @@ import { AppButton, AppCard } from '../ui';
  */
 export default function NotFoundPage() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const handleGoHome = () => {
     navigate('/');
@@ -57,21 +59,21 @@ export default function NotFoundPage() {
             </Typography>
 
             <Typography variant="h4" gutterBottom sx={{ mt: 1 }}>
-              Page Not Found
+              {t('notFound.title')}
             </Typography>
 
             <Typography color="text.secondary" sx={{ mb: 5, maxWidth: 420, mx: 'auto' }}>
-              Oops! The page you're looking for doesn't exist or has been moved.
+              {t('notFound.description')}
             </Typography>
 
             {/* Action Buttons */}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="center">
               <AppButton onClick={handleGoHome} size="large" variant="contained">
-                Go Back Home
+                {t('notFound.goHome')}
               </AppButton>
 
               <AppButton onClick={handleGoToAbout} size="large" variant="outlined">
-                Learn About Us
+                {t('notFound.learnAbout')}
               </AppButton>
             </Stack>
           </Box>

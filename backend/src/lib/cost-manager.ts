@@ -13,6 +13,7 @@
  *   const manager = new CostManager(provider);
  */
 
+import { config } from '../config';
 import { AwsCostProvider } from './aws-cost-provider';
 import { MockCostProvider } from './mock-cost-provider';
 
@@ -40,7 +41,10 @@ export class CostManager {
    * @param config Optional configuration for the provider
    * @returns CostManager instance
    */
-  static create(providerType: string = 'AWS', config?: MockCostProviderConfig): CostManager {
+  static create(
+    providerType: string = config.costProviderType ?? 'AWS',
+    providerConfig?: MockCostProviderConfig
+  ): CostManager {
     let provider: CostProvider;
 
     switch (providerType.toUpperCase()) {
@@ -48,7 +52,7 @@ export class CostManager {
         provider = new AwsCostProvider();
         break;
       case 'MOCK':
-        provider = new MockCostProvider(config);
+        provider = new MockCostProvider(providerConfig);
         break;
       default:
         throw new Error(`Unknown cost provider type: ${providerType}`);

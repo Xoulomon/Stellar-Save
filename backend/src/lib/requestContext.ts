@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 
 import type { Request, Response } from 'express';
 
+import { config } from '../config';
+
 export interface RequestContext {
   correlationId?: string;
   requestId?: string;
@@ -39,18 +41,34 @@ export function getCorrelationId(): string | undefined {
   return context?.correlationId ?? context?.requestId;
 }
 
+function firstHeaderValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0]?.trim() || undefined;
+  return value?.trim() || undefined;
+}
+
 export function getRequestCorrelationId(req?: Request): string | undefined {
-  return (
-    (req?.headers['x-correlation-id'] as string | undefined) ||
-    (req?.headers['x-request-id'] as string | undefined) ||
-    (req?.res?.getHeader('x-correlation-id') as string | undefined) ||
-    getCorrelationId()
+  const headerCorrelationId = firstHeaderValue(
+    req?.headers?.[config.correlationIdHeader] as string | string[] | undefined
   );
+  const headerRequestId = firstHeaderValue(
+    req?.headers?.[config.requestIdHeader] as string | string[] | undefined
+  );
+  const responseHeader = req?.res?.getHeader?.(config.correlationIdHeader);
+  const responseCorrelationId = firstHeaderValue(
+    typeof responseHeader === 'string' || Array.isArray(responseHeader)
+      ? responseHeader
+      : undefined
+  );
+
+  return headerCorrelationId || headerRequestId || responseCorrelationId || getCorrelationId();
 }
 
 export function attachCorrelationId(req: Request, res: Response): string {
   const correlationId = getRequestCorrelationId(req) || createCorrelationId();
-  res.setHeader('x-correlation-id', correlationId);
+  res.setHeader(config.correlationIdHeader, correlationId);
+  if (!res.getHeader(config.requestIdHeader)) {
+    res.setHeader(config.requestIdHeader, correlationId);
+  }
   return correlationId;
 }
 
@@ -59,11 +77,13 @@ export function getPropagationHeaders(
 ): Record<string, string> {
   if (!context) return {};
   const headers: Record<string, string> = {};
-  const requestId = context.requestId ?? context.correlationId;
-  const traceId = context.traceId ?? context.correlationId;
+  const correlationId = context.correlationId ?? context.requestId;
+  const requestId = context.requestId ?? correlationId;
+  const traceId = context.traceId ?? correlationId;
 
-  if (requestId) headers['x-request-id'] = requestId;
-  if (traceId) headers['x-trace-id'] = traceId;
-  if (context.spanId) headers['x-span-id'] = context.spanId;
+  if (correlationId) headers[config.correlationIdHeader] = correlationId;
+  if (requestId) headers[config.requestIdHeader] = requestId;
+  if (traceId) headers[config.traceIdHeader] = traceId;
+  if (context.spanId) headers[config.spanIdHeader] = context.spanId;
   return headers;
 }

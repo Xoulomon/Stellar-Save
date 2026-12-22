@@ -33,11 +33,12 @@
 //!
 //! ## Call Flow
 use crate::auth::is_active_member;
-use crate::error::StellarSaveError;
+use crate::errors::ContractError as StellarSaveError;
 use crate::events::EventEmitter;
 use crate::group::{Group, GroupStatus};
 use crate::payout::{PayoutOrder, PayoutRecord};
 use crate::pool::PoolCalculator;
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use crate::MemberProfile;
 use soroban_sdk::{Address, Env};
@@ -530,12 +531,12 @@ fn record_payout(
     // Store the complete payout record
     // This provides the full audit trail of the payout
     let record_key = StorageKeyBuilder::payout_record(group_id, cycle);
-    env.storage().persistent().set(&record_key, &payout_record);
+    env.set_persistent(&record_key, &payout_record);
 
     // Store the recipient address for quick lookup
     // This allows efficient queries to check if a member has received a payout
     let recipient_key = StorageKeyBuilder::payout_recipient(group_id, cycle);
-    env.storage().persistent().set(&recipient_key, &recipient);
+    env.set_persistent(&recipient_key, &recipient);
 
     // Both storage operations completed successfully
     Ok(())
@@ -706,7 +707,7 @@ fn advance_cycle_or_complete(env: &Env, group: &mut Group) -> Result<(), Stellar
 
     // Save the updated group to storage
     let group_key = StorageKeyBuilder::group_data(group.id);
-    env.storage().persistent().set(&group_key, group);
+    env.set_persistent(&group_key, group);
 
     // Emit CycleAdvanced event (only when group is not yet complete)
     if !group.is_complete() {
@@ -757,7 +758,7 @@ fn apply_missed_contribution_penalties(
             let new_total = current_total
                 .checked_add(group.penalty_amount)
                 .ok_or(StellarSaveError::Overflow)?;
-            env.storage().persistent().set(&penalty_key, &new_total);
+            env.set_persistent(&penalty_key, &new_total);
 
             // Add penalty to the cycle pool so the payout recipient benefits
             let pool_key = StorageKeyBuilder::contribution_cycle_total(group_id, cycle);
@@ -765,7 +766,7 @@ fn apply_missed_contribution_penalties(
             let new_pool = current_pool
                 .checked_add(group.penalty_amount)
                 .ok_or(StellarSaveError::Overflow)?;
-            env.storage().persistent().set(&pool_key, &new_pool);
+            env.set_persistent(&pool_key, &new_pool);
 
             let timestamp = env.ledger().timestamp();
             let _ = timestamp; // timestamp captured internally by emit_penalty_applied
@@ -853,7 +854,7 @@ pub fn execute_payout(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
 
     // Set per-group reentrancy guard
     group.payout_in_progress = true;
-    env.storage().persistent().set(&group_key, &group);
+    env.set_persistent(&group_key, &group);
 
     // Step 2: Validate group status is Active
     // Only Active groups can process payouts
@@ -935,7 +936,7 @@ pub fn execute_payout(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
     let new_paid = current_paid
         .checked_add(payout_amount)
         .ok_or(StellarSaveError::Overflow)?;
-    env.storage().persistent().set(&paid_out_key, &new_paid);
+    env.set_persistent(&paid_out_key, &new_paid);
 
     // Step 10: Update the member status to reflect payout completion
     update_member_status(&env, group_id, &recipient)?;
@@ -962,7 +963,7 @@ pub fn execute_payout(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
 
     // Clear per-group reentrancy guard only after the external call has returned
     group.payout_in_progress = false;
-    env.storage().persistent().set(&group_key, &group);
+    env.set_persistent(&group_key, &group);
 
     // Payout execution completed successfully
     Ok(())

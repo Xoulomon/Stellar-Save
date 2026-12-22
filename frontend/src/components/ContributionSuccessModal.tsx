@@ -273,38 +273,26 @@ export function ContributionSuccessModal({
         </h2>
         <p
           id="success-modal-description"
-          style={{ margin: '0 0 16px', color: '#6b7280', fontSize: '14px' }}
+          className="success-modal-description"
         >
           {amount} XLM · Cycle #{cycleId}
         </p>
 
         {/* Milestone badge */}
         {milestoneLabel && (
-          <div
-            className="milestone-badge"
-            style={{
-              display: 'inline-block',
-              background: '#eef2ff',
-              color: '#4f46e5',
-              borderRadius: '999px',
-              padding: '4px 14px',
-              fontSize: '13px',
-              fontWeight: 600,
-              marginBottom: '16px',
-            }}
-          >
+          <div className="milestone-badge">
             🏆 {milestoneLabel}
           </div>
         )}
 
         {/* Explorer link */}
         {txHash && (
-          <p style={{ margin: '0 0 20px', fontSize: '12px' }}>
+          <p className="success-modal-explorer-link">
             <a
               href={getExplorerTxUrl(txHash)}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ color: 'var(--color-primary)', textDecoration: 'none' }}
+              className="success-modal-explorer-anchor"
             >
               View on Stellar Explorer →
             </a>
@@ -312,26 +300,12 @@ export function ContributionSuccessModal({
         )}
 
         {/* Actions */}
-        <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div className="success-modal-actions">
           <ShareButton amount={amount} cycleId={cycleId} milestone={milestoneLabel} />
           <button
             onClick={onClose}
             aria-label="Done"
-            style={{
-              padding: '8px 20px',
-              borderRadius: '8px',
-              border: '1px solid #e5e7eb',
-              background: '#fff',
-              color: '#374151',
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'background 0.15s',
-            }}
-            onMouseOver={(e) =>
-              ((e.currentTarget as HTMLButtonElement).style.background = '#f9fafb')
-            }
-            onMouseOut={(e) => ((e.currentTarget as HTMLButtonElement).style.background = '#fff')}
+            className="success-modal-done-btn"
           >
             Done
           </button>

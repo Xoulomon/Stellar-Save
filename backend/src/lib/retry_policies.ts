@@ -15,6 +15,7 @@ export const rpcRetryPolicy: RetryOptions = {
       const msg = error.message.toLowerCase();
       return (
         msg.includes('timeout') ||
+        msg.includes('timed out') ||
         msg.includes('econnrefused') ||
         msg.includes('fetch failed') ||
         msg.includes('500') ||
@@ -144,3 +145,37 @@ export const jobRetryPolicy: RetryOptions = {
     return true;
   },
 };
+
+/**
+ * Maximum number of attempts (initial + retries) for background jobs.
+ * Derived from `jobRetryPolicy` so there is a single source of truth.
+ */
+export const JOB_MAX_ATTEMPTS: number = jobRetryPolicy.attempts ?? 1;
+
+/**
+ * Returns true when a job has exhausted its retry budget and should be
+ * routed to the dead-letter queue instead of being retried again.
+ *
+ * @param attemptsMade Number of attempts already performed (including the
+ *   initial attempt). A value >= `JOB_MAX_ATTEMPTS` means the budget is spent.
+ * @param error Optional error that caused the latest failure. When provided
+ *   and classified as permanent by `jobRetryPolicy.isRetryable`, the job is
+ *   considered exhausted immediately (no further retries).
+ */
+export function isRetryExhausted(attemptsMade: number, error?: unknown): boolean {
+  if (attemptsMade >= JOB_MAX_ATTEMPTS) {
+    return true;
+  }
+  if (error !== undefined && jobRetryPolicy.isRetryable) {
+    return !jobRetryPolicy.isRetryable(error);
+  }
+  return false;
+}
+
+/**
+ * Convenience predicate: true when the given error is retryable under the
+ * standardized job retry contract.
+ */
+export function isRetryableJobError(error: unknown): boolean {
+  return jobRetryPolicy.isRetryable ? jobRetryPolicy.isRetryable(error) : true;
+}

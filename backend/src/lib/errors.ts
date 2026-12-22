@@ -11,6 +11,7 @@ export type AppErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'UPSTREAM_FAILURE'
+  | 'CONFIG_ERROR'
   | 'INTERNAL_ERROR';
 
 /**
@@ -38,6 +39,7 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<AppErrorCode, number>> = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   UPSTREAM_FAILURE: 502,
+  CONFIG_ERROR: 500,
   INTERNAL_ERROR: 500,
 };
 
@@ -111,6 +113,34 @@ export class ConflictError extends AppError {
 export class UpstreamError extends AppError {
   constructor(message = 'Upstream service failure', details?: unknown) {
     super(message, HTTP_STATUS_BY_CODE.UPSTREAM_FAILURE, 'UPSTREAM_FAILURE', details);
+  }
+}
+
+/**
+ * Thrown when environment configuration is missing or invalid at startup.
+ *
+ * The config module validates the environment against a schema and throws this
+ * error to fail fast before the server begins accepting traffic.
+ */
+export class ConfigError extends AppError {
+  constructor(message = 'Invalid configuration', details?: unknown) {
+    super(message, HTTP_STATUS_BY_CODE.CONFIG_ERROR, 'CONFIG_ERROR', details);
+  }
+}
+
+export class InternalError extends AppError {
+  constructor(message = 'Internal server error', details?: unknown) {
+    super(message, HTTP_STATUS_BY_CODE.INTERNAL_ERROR, 'INTERNAL_ERROR', details);
+  }
+}
+
+export class CircuitBreakerOpenError extends Error {
+  readonly code = 'CIRCUIT_OPEN';
+
+  constructor(message = 'Circuit breaker is OPEN') {
+    super(message);
+    this.name = 'CircuitBreakerOpenError';
+    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 

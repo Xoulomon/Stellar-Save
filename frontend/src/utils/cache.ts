@@ -1,3 +1,5 @@
+import { logger } from '../lib/logger';
+
 /**
  * CacheService - TTL-aware caching with localStorage + in-memory fallback.
  * Supports get/set/delete/invalidate/clear with automatic expiry checks.
@@ -55,7 +57,7 @@ export class CacheService<T = unknown> {
         }
       }
     } catch (e) {
-      console.warn('Cache load failed, using memory-only:', e);
+      logger.warn('Cache load failed, using memory-only:', e);
       this.memoryOnly = true;
     }
   }
@@ -66,7 +68,7 @@ export class CacheService<T = unknown> {
     try {
       localStorage.setItem(key, JSON.stringify(entry));
     } catch (e) {
-      console.warn('Storage save failed:', e);
+      logger.warn('Storage save failed:', e);
       this.memoryOnly = true;
     }
   }

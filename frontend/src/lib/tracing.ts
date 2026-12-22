@@ -27,8 +27,8 @@
  *                                                             to attach traceparent to)
  */
 
-import { logger } from '../utils/logger';
 import { env } from './env';
+import { logger } from '../utils/logger';
 
 let started = false;
 
@@ -112,6 +112,6 @@ export async function startTracing(): Promise<void> {
   } catch (err) {
     started = false;
 
-    console.warn('[tracing] web tracing init failed; continuing without it', err);
+    logger.warn('[tracing] web tracing init failed; continuing without it', err);
   }
 }

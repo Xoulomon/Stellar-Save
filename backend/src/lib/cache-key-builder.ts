@@ -8,6 +8,21 @@
 
 import { CACHE_KEY_PREFIXES, CACHE_KEY_SEPARATOR } from './cache-config';
 
+/**
+ * Cache tags used for tag-based invalidation in the unified CacheService.
+ * A single entry may belong to multiple tags; invalidating a tag removes
+ * every entry associated with it.
+ */
+export const CACHE_TAGS = {
+  HTTP: 'http',
+  ANALYTICS: 'analytics',
+  GROUP_STATE: 'group-state',
+  IPFS: 'ipfs',
+  WARMING: 'warming',
+} as const;
+
+export type CacheTag = (typeof CACHE_TAGS)[keyof typeof CACHE_TAGS];
+
 export class CacheKeyBuilder {
   /**
    * Build a cache key from components using the standard separator.
@@ -16,6 +31,55 @@ export class CacheKeyBuilder {
    */
   private static buildKey(...components: (string | number)[]): string {
     return components.join(CACHE_KEY_SEPARATOR);
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Tag helpers (tag-based invalidation policy)
+  // ──────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Tags for HTTP response cache entries.
+   */
+  static httpResponseTags(): CacheTag[] {
+    return [CACHE_TAGS.HTTP];
+  }
+
+  /**
+   * Tags for platform analytics entries.
+   */
+  static analyticsPlatformStatsTags(): CacheTag[] {
+    return [CACHE_TAGS.ANALYTICS];
+  }
+
+  /**
+   * Tags for user analytics entries (scoped to the user for targeted invalidation).
+   * @param userId The user's ID
+   */
+  static analyticsUserStatsTags(userId: string): CacheTag[] {
+    return [CACHE_TAGS.ANALYTICS, `${CACHE_TAGS.ANALYTICS}:${userId}`];
+  }
+
+  /**
+   * Tags for group state entries (scoped to the contract for targeted invalidation).
+   * @param contractId The contract ID
+   */
+  static groupStateTags(contractId: string): CacheTag[] {
+    return [CACHE_TAGS.GROUP_STATE, `${CACHE_TAGS.GROUP_STATE}:${contractId}`];
+  }
+
+  /**
+   * Tags for IPFS metadata entries (scoped to the contract for targeted invalidation).
+   * @param contractId The contract ID
+   */
+  static ipfsTags(contractId: string): CacheTag[] {
+    return [CACHE_TAGS.IPFS, `${CACHE_TAGS.IPFS}:${contractId}`];
+  }
+
+  /**
+   * Tags for cache warming entries.
+   */
+  static cacheWarmingTags(): CacheTag[] {
+    return [CACHE_TAGS.WARMING];
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -73,6 +137,14 @@ export class CacheKeyBuilder {
     return `${this.buildKey(CACHE_KEY_PREFIXES.GROUP_STATE, contractId)}${CACHE_KEY_SEPARATOR}*`;
   }
 
+  /**
+   * Build a pattern for invalidating all group states across all contracts.
+   * @returns Pattern string for delPattern matching
+   */
+  static groupStateAllPattern(): string {
+    return `${CACHE_KEY_PREFIXES.GROUP_STATE}${CACHE_KEY_SEPARATOR}*`;
+  }
+
   // ──────────────────────────────────────────────────────────────────────────
   // IPFS Metadata
   // ──────────────────────────────────────────────────────────────────────────
@@ -95,6 +167,15 @@ export class CacheKeyBuilder {
    */
   static ipfsGroupMetadata(contractId: string, groupId: string): string {
     return this.buildKey(CACHE_KEY_PREFIXES.IPFS_GROUP_METADATA, contractId, groupId);
+  }
+
+  /**
+   * Build a pattern for invalidating all IPFS entries under a contract.
+   * @param contractId The contract ID
+   * @returns Pattern string for delPattern matching
+   */
+  static ipfsContractPattern(contractId: string): string {
+    return `${CACHE_KEY_PREFIXES.IPFS_GROUP_METADATA}${CACHE_KEY_SEPARATOR}${contractId}${CACHE_KEY_SEPARATOR}*`;
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -136,5 +217,14 @@ export class CacheKeyBuilder {
    */
   static analyticsPattern(): string {
     return `${CACHE_KEY_PREFIXES.ANALYTICS}${CACHE_KEY_SEPARATOR}*`;
+  }
+
+  /**
+   * Build a pattern for invalidating all user analytics entries for a specific user.
+   * @param userId The user's ID
+   * @returns Pattern string for delPattern matching
+   */
+  static analyticsUserPattern(userId: string): string {
+    return `${this.buildKey(CACHE_KEY_PREFIXES.ANALYTICS, 'user_stats', userId)}${CACHE_KEY_SEPARATOR}*`;
   }
 }

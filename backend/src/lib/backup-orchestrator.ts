@@ -9,11 +9,13 @@
  */
 
 import { logger } from '../logger';
+import { config } from '../config';
 
 import type { BackupService } from '../backup_service';
 import type { BackupScheduler } from '../backup_scheduler';
 import type { BackupMonitor } from '../backup_monitor';
 import type { BackupRestoreDrill } from '../backup_restore_drill';
+import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE } from './time-units';
 
 /**
  * Unified backup configuration - single source of truth for all backup settings.
@@ -74,9 +76,9 @@ export type BackupActivityListener = (event: BackupActivityEvent) => void;
  *   monitor,
  *   drill,
  *   {
- *     fullBackupIntervalMs: 24 * 60 * 60 * 1000,
- *     incrementalIntervalMs: 6 * 60 * 60 * 1000,
- *     monitorCheckIntervalMs: 30 * 60 * 1000,
+ *     fullBackupIntervalMs: MS_PER_DAY,
+ *     incrementalIntervalMs: 6 * MS_PER_HOUR,
+ *     monitorCheckIntervalMs: 30 * MS_PER_MINUTE,
  *   }
  * );
  * orchestrator.start();
@@ -101,15 +103,15 @@ export class BackupOrchestrator {
 
   // Default configuration values
   private static readonly DEFAULTS: Required<BackupOrchestratorConfig> = {
-    fullBackupIntervalMs: 24 * 60 * 60 * 1000,         // 24 hours
-    incrementalIntervalMs: 6 * 60 * 60 * 1000,        // 6 hours
-    monitorCheckIntervalMs: 30 * 60 * 1000,           // 30 minutes
-    maxBackupAgeMs: 25 * 60 * 60 * 1000,              // 25 hours
+    fullBackupIntervalMs: MS_PER_DAY,         // 24 hours
+    incrementalIntervalMs: 6 * MS_PER_HOUR,        // 6 hours
+    monitorCheckIntervalMs: 30 * MS_PER_MINUTE,           // 30 minutes
+    maxBackupAgeMs: 25 * MS_PER_HOUR,              // 25 hours
     monitorAlertWebhookUrl: '',
-    drillCheckIntervalMs: 24 * 60 * 60 * 1000,        // 24 hours
-    maxRestoreDurationMs: 5 * 60 * 1000,              // 5 minutes
+    drillCheckIntervalMs: MS_PER_DAY,        // 24 hours
+    maxRestoreDurationMs: 5 * MS_PER_MINUTE,              // 5 minutes
     drillAlertWebhookUrl: '',
-    pruneIntervalMs: 12 * 60 * 60 * 1000,             // 12 hours
+    pruneIntervalMs: 12 * MS_PER_HOUR,             // 12 hours
     enableDetailedLogging: false,
   };
 
@@ -125,6 +127,40 @@ export class BackupOrchestrator {
     this.monitor = monitor;
     this.drill = drill;
     this.config = { ...BackupOrchestrator.DEFAULTS, ...config };
+  }
+
+  /**
+   * Build the effective orchestrator configuration from the validated
+   * application config module (single source of truth for env-derived values).
+   *
+   * Any explicitly provided overrides take precedence over env-derived values.
+   */
+  static resolveConfig(overrides: BackupOrchestratorConfig = {}): Required<BackupOrchestratorConfig> {
+    const backupConfig = config.backup ?? {};
+
+    const envDerived: BackupOrchestratorConfig = {
+      fullBackupIntervalMs: backupConfig.fullBackupIntervalMs,
+      incrementalIntervalMs: backupConfig.incrementalIntervalMs,
+      monitorCheckIntervalMs: backupConfig.monitorCheckIntervalMs,
+      maxBackupAgeMs: backupConfig.maxBackupAgeMs,
+      monitorAlertWebhookUrl: backupConfig.monitorAlertWebhookUrl,
+      drillCheckIntervalMs: backupConfig.drillCheckIntervalMs,
+      maxRestoreDurationMs: backupConfig.maxRestoreDurationMs,
+      drillAlertWebhookUrl: backupConfig.drillAlertWebhookUrl,
+      pruneIntervalMs: backupConfig.pruneIntervalMs,
+      enableDetailedLogging: backupConfig.enableDetailedLogging,
+    };
+
+    // Drop undefined entries so defaults apply cleanly
+    const definedEnvDerived = Object.fromEntries(
+      Object.entries(envDerived).filter(([, value]) => value !== undefined)
+    ) as BackupOrchestratorConfig;
+
+    return {
+      ...BackupOrchestrator.DEFAULTS,
+      ...definedEnvDerived,
+      ...overrides,
+    };
   }
 
   /**

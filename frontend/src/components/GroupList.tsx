@@ -1,4 +1,4 @@
-import { useState, useMemo, type ChangeEvent } from 'react';
+import { useState, useMemo, useCallback, type ChangeEvent } from 'react';
 
 import { OptimizedImage } from '../assets';
 import { Card } from './Card';
@@ -108,44 +108,44 @@ export function GroupList({
   );
 
   // Reset to page 1 when search or sort changes
-  const handleSearch = (value: string) => {
+  const handleSearch = useCallback((value: string) => {
     if (onSearchChange) {
       onSearchChange(value);
     } else {
       setInternalSearch(value);
     }
     setCurrentPage(1);
-  };
+  }, [onSearchChange]);
 
-  const handleSort = (field: SortField) => {
+  const handleSort = useCallback((field: SortField) => {
     setSortConfig((prev) => ({
       field,
       order: prev.field === field && prev.order === 'asc' ? 'desc' : 'asc',
     }));
     setCurrentPage(1);
-  };
+  }, []);
 
-  const handlePageSizeChange = (newPageSize: number) => {
+  const handlePageSizeChange = useCallback((newPageSize: number) => {
     setPageSize(newPageSize);
     setCurrentPage(1);
-  };
+  }, []);
 
-  const handleCurrencyChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleCurrencyChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     onCurrencyChange?.(e.target.value);
     setCurrentPage(1);
-  };
+  }, [onCurrencyChange]);
 
-  const handleMinAmountChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleMinAmountChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     onMinAmountChange?.(e.target.value);
     setCurrentPage(1);
-  };
+  }, [onMinAmountChange]);
 
-  const handleMaxAmountChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleMaxAmountChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     onMaxAmountChange?.(e.target.value);
     setCurrentPage(1);
-  };
+  }, [onMaxAmountChange]);
 
-  const getSortLabel = () => {
+  const getSortLabel = useCallback(() => {
     const fieldLabels: Record<SortField, string> = {
       name: 'Name',
       memberCount: 'Members',
@@ -153,9 +153,9 @@ export function GroupList({
     };
     const orderIcon = sortConfig.order === 'asc' ? '↑' : '↓';
     return `${fieldLabels[sortConfig.field]} ${orderIcon}`;
-  };
+  }, [sortConfig]);
 
-  const sortItems = [
+  const sortItems = useMemo(() => [
     {
       id: 'name',
       label: 'Name',
@@ -171,9 +171,9 @@ export function GroupList({
       label: 'Date Created',
       onClick: () => handleSort('createdAt'),
     },
-  ];
+  ], [handleSort]);
 
-  const defaultRenderGroupItem = (group: Group) => (
+  const defaultRenderGroupItem = useCallback((group: Group) => (
     <Card
       key={group.id}
       variant="outlined"
@@ -212,7 +212,7 @@ export function GroupList({
         </div>
       </div>
     </Card>
-  );
+  ), [onGroupClick]);
 
   const renderItem = renderGroupItem || defaultRenderGroupItem;
 

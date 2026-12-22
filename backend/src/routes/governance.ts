@@ -16,8 +16,10 @@ import { Router } from 'express';
 import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { parsePagination, paginate } from '../lib/pagination';
+import { runInTransaction } from '../lib/transaction';
 
 import type { NextFunction } from 'express';
+import { MS_PER_DAY, MS_PER_HOUR } from '../lib/time-units';
 
 export type ProposalStatus = 'active' | 'passed' | 'rejected' | 'executed' | 'expired';
 
@@ -60,8 +62,8 @@ const proposals = new Map<string, Proposal>([
       votesFor: 3,
       votesAgainst: 1,
       votes: [],
-      votingEndsAt: SEED_NOW + 2 * 24 * 60 * 60 * 1000, // 2 days from now
-      createdAt: new Date(SEED_NOW - 12 * 60 * 60 * 1000).toISOString(),
+      votingEndsAt: SEED_NOW + 2 * MS_PER_DAY, // 2 days from now
+      createdAt: new Date(SEED_NOW - 12 * MS_PER_HOUR).toISOString(),
     },
   ],
   [
@@ -76,9 +78,9 @@ const proposals = new Map<string, Proposal>([
       votesFor: 5,
       votesAgainst: 2,
       votes: [],
-      votingEndsAt: SEED_NOW - 24 * 60 * 60 * 1000,
-      timelockEndsAt: SEED_NOW + 48 * 60 * 60 * 1000, // 48-hour timelock
-      createdAt: new Date(SEED_NOW - 5 * 24 * 60 * 60 * 1000).toISOString(),
+      votingEndsAt: SEED_NOW - MS_PER_DAY,
+      timelockEndsAt: SEED_NOW + 48 * MS_PER_HOUR, // 48-hour timelock
+      createdAt: new Date(SEED_NOW - 5 * MS_PER_DAY).toISOString(),
     },
   ],
   [
@@ -93,9 +95,9 @@ const proposals = new Map<string, Proposal>([
       votesFor: 7,
       votesAgainst: 1,
       votes: [],
-      votingEndsAt: SEED_NOW - 10 * 24 * 60 * 60 * 1000,
-      createdAt: new Date(SEED_NOW - 15 * 24 * 60 * 60 * 1000).toISOString(),
-      executedAt: new Date(SEED_NOW - 8 * 24 * 60 * 60 * 1000).toISOString(),
+      votingEndsAt: SEED_NOW - 10 * MS_PER_DAY,
+      createdAt: new Date(SEED_NOW - 15 * MS_PER_DAY).toISOString(),
+      executedAt: new Date(SEED_NOW - 8 * MS_PER_DAY).toISOString(),
     },
   ],
 ]);
@@ -169,7 +171,7 @@ export function createGovernanceRouter(): Router {
       votesFor: 0,
       votesAgainst: 0,
       votes: [],
-      votingEndsAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7-day voting window
+      votingEndsAt: Date.now() + 7 * MS_PER_DAY, // 7-day voting window
       createdAt: new Date().toISOString(),
     };
 
@@ -197,26 +199,31 @@ export function createGovernanceRouter(): Router {
     }
     if (Date.now() > proposal.votingEndsAt) {
       // Auto-expire
-      proposal.status = 'expired';
-      proposals.set(proposal.id, proposal);
+      runInTransaction(async () => {
+        proposal.status = 'expired';
+        proposals.set(proposal.id, proposal);
+      }).catch(() => undefined);
       return next(new AppError('VOTING_PERIOD_ENDED', 'Voting period has ended.', 400));
     }
     if (proposal.votes.some((v) => v.voter === voter)) {
       return next(new AppError('ALREADY_VOTED', 'You have already voted on this proposal.', 409));
     }
 
-    proposal.votes.push({ voter, support, votedAt: new Date().toISOString() });
-    if (support) proposal.votesFor += 1;
-    else proposal.votesAgainst += 1;
+    runInTransaction(async () => {
+      proposal.votes.push({ voter, support, votedAt: new Date().toISOString() });
+      if (support) proposal.votesFor += 1;
+      else proposal.votesAgainst += 1;
 
-    // Simple majority: if for > against and at least 3 votes → passed
-    if (proposal.votesFor > proposal.votesAgainst && proposal.votes.length >= 3) {
-      proposal.status = 'passed';
-      proposal.timelockEndsAt = Date.now() + 48 * 60 * 60 * 1000; // 48-hour timelock
-    }
+      // Simple majority: if for > against and at least 3 votes → passed
+      if (proposal.votesFor > proposal.votesAgainst && proposal.votes.length >= 3) {
+        proposal.status = 'passed';
+        proposal.timelockEndsAt = Date.now() + 48 * MS_PER_HOUR; // 48-hour timelock
+      }
 
-    proposals.set(proposal.id, proposal);
-    res.json(proposal);
+      proposals.set(proposal.id, proposal);
+    })
+      .then(() => res.json(proposal))
+      .catch(next);
   });
 
   return router;

@@ -6,6 +6,7 @@ import { useContract } from '../hooks/useContract';
 import { useTransaction, explorerUrl } from '../hooks/useTransaction';
 import { useWallet } from '../hooks/useWallet';
 import { queryKeys } from '../lib/queryKeys';
+import './JoinGroupButton.css';
 
 interface JoinGroupButtonProps {
   groupId: number;
@@ -88,7 +89,7 @@ export function JoinGroupButton({
             href={explorerUrl(txHash)}
             target="_blank"
             rel="noopener noreferrer"
-            style={{ fontSize: 11, display: 'block', marginTop: 4 }}
+            className="join-group-btn__tx-link"
           >
             View TX →
           </a>
@@ -99,7 +100,7 @@ export function JoinGroupButton({
 
   if (showConfirm) {
     return (
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+      <div className="join-group-btn__confirm-row">
         <Button
           size="sm"
           onClick={handleJoin}
@@ -117,9 +118,9 @@ export function JoinGroupButton({
           Cancel
         </Button>
         {state === 'failed' && error && (
-          <span style={{ color: 'var(--color-error)', fontSize: 12 }}>
+          <span className="join-group-btn__error">
             {error}{' '}
-            <button onClick={reset} style={{ fontSize: 11 }} aria-label="Dismiss error">
+            <button onClick={reset} className="join-group-btn__dismiss" aria-label="Dismiss error">
               Dismiss
             </button>
           </span>

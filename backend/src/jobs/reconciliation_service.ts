@@ -2,6 +2,9 @@ import { Redis } from 'ioredis';
 import { logger } from '../utils/logger';
 import { metrics } from '../metrics';
 import { jobRetryPolicy, RetryPolicy } from '../lib/retry_policies';
+import { config } from '../config';
+import { runInTransaction } from '../lib/transaction';
+import { MS_PER_MINUTE } from '../lib/time-units';
 
 /**
  * Common background-job abstraction.
@@ -19,6 +22,48 @@ export interface Job {
   run: () => Promise<void>;
 }
 
+export interface DeadLetterEntry {
+  jobName: string;
+  error: string;
+  attempts: number;
+  failedAt: string;
+  payload?: unknown;
+}
+
+/**
+ * Persists jobs that exhausted their retry budget so they can be inspected or
+ * replayed later. Backed by Redis lists keyed per job name.
+ */
+export interface DeadLetterStore {
+  record(entry: DeadLetterEntry): Promise<void>;
+  list(jobName: string, limit?: number): Promise<DeadLetterEntry[]>;
+  clear(jobName: string): Promise<void>;
+}
+
+export class RedisDeadLetterStore implements DeadLetterStore {
+  constructor(
+    private readonly redis: Redis,
+    private readonly keyPrefix = 'job:dead-letter:',
+  ) {}
+
+  private key(jobName: string): string {
+    return `${this.keyPrefix}${jobName}`;
+  }
+
+  async record(entry: DeadLetterEntry): Promise<void> {
+    await this.redis.lpush(this.key(entry.jobName), JSON.stringify(entry));
+  }
+
+  async list(jobName: string, limit = 100): Promise<DeadLetterEntry[]> {
+    const raw = await this.redis.lrange(this.key(jobName), 0, limit - 1);
+    return raw.map((item) => JSON.parse(item) as DeadLetterEntry);
+  }
+
+  async clear(jobName: string): Promise<void> {
+    await this.redis.del(this.key(jobName));
+  }
+}
+
 export interface JobRunnerOptions {
   redis: Redis;
   /** Lock TTL in milliseconds. Defaults to 5 minutes. */
@@ -27,10 +72,12 @@ export interface JobRunnerOptions {
   retryPolicy?: RetryPolicy;
   /** Idempotency window in milliseconds. Defaults to 5 minutes. */
   idempotencyWindowMs?: number;
+  /** Dead-letter store for jobs that exhaust retries. Defaults to Redis-backed. */
+  deadLetterStore?: DeadLetterStore;
 }
 
-const DEFAULT_LOCK_TTL_MS = 5 * 60 * 1000;
-const DEFAULT_IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
+const DEFAULT_LOCK_TTL_MS = 5 * MS_PER_MINUTE;
+const DEFAULT_IDEMPOTENCY_WINDOW_MS = 5 * MS_PER_MINUTE;
 
 /**
  * Runs registered jobs on their schedules, guaranteeing that at most one
@@ -41,6 +88,7 @@ export class JobRunner {
   private readonly lockTtlMs: number;
   private readonly retryPolicy: RetryPolicy;
   private readonly idempotencyWindowMs: number;
+  private readonly deadLetterStore: DeadLetterStore;
   private readonly jobs = new Map<string, Job>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private started = false;
@@ -50,6 +98,7 @@ export class JobRunner {
     this.lockTtlMs = options.lockTtlMs ?? DEFAULT_LOCK_TTL_MS;
     this.retryPolicy = options.retryPolicy ?? jobRetryPolicy;
     this.idempotencyWindowMs = options.idempotencyWindowMs ?? DEFAULT_IDEMPOTENCY_WINDOW_MS;
+    this.deadLetterStore = options.deadLetterStore ?? new RedisDeadLetterStore(options.redis);
   }
 
   register(job: Job): void {
@@ -88,7 +137,7 @@ export class JobRunner {
    */
   async execute(job: Job): Promise<void> {
     const lockKey = `job:lock:${job.name}`;
-    const lockValue = `${process.pid}:${Date.now()}:${Math.random()}`;
+    const lockValue = `${config.instanceId}:${Date.now()}:${Math.random()}`;
     const acquired = await this.redis.set(lockKey, lockValue, 'PX', this.lockTtlMs, 'NX');
 
     if (acquired !== 'OK') {
@@ -122,14 +171,37 @@ export class JobRunner {
   }
 
   private async runWithRetry(job: Job): Promise<void> {
+    let attempts = 0;
     try {
-      await this.retryPolicy.execute(() => job.run());
+      // Each job run is a multi-step write flow; wrap it in a transaction so
+      // a failure at any step rolls back all prior writes.
+      await this.retryPolicy.execute(async () => {
+        attempts += 1;
+        await runInTransaction(() => job.run());
+      });
       metrics.recordJobSuccess(job.name);
       logger.info(`Job ${job.name} succeeded`);
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       metrics.recordJobFailure(job.name);
       logger.error(`Job ${job.name} failed after retries`, { error: err.message });
+      await this.deadLetter(job, err, attempts);
+    }
+  }
+
+  private async deadLetter(job: Job, error: Error, attempts: number): Promise<void> {
+    try {
+      await this.deadLetterStore.record({
+        jobName: job.name,
+        error: error.message,
+        attempts,
+        failedAt: new Date().toISOString(),
+      });
+      logger.warn(`Job ${job.name} moved to dead-letter queue`, { attempts });
+    } catch (dlqError) {
+      logger.error(`Failed to record dead-letter entry for ${job.name}`, {
+        error: dlqError instanceof Error ? dlqError.message : String(dlqError),
+      });
     }
   }
 
@@ -155,11 +227,11 @@ export class JobRunner {
  */
 export function createReconciliationJob(
   reconcile: () => Promise<void>,
-  scheduleMs: number,
+  scheduleMs: number = config.reconciliationScheduleMs,
 ): Job {
   return {
     name: 'reconciliation',
     schedule: scheduleMs,
-    run: reconcile,
+    run: () => runInTransaction(reconcile),
   };
 }

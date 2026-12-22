@@ -10,7 +10,12 @@ import { Router } from 'express';
 import yaml from 'js-yaml';
 import swaggerUi from 'swagger-ui-express';
 
+import { config } from './config';
+
 const router = Router();
+
+// Docs are enabled by default; can be disabled via validated config
+const docsEnabled = config.DOCS_ENABLED;
 
 // Load OpenAPI specification
 const openApiPath = path.join(__dirname, '..', 'openapi.yaml');
@@ -30,11 +35,17 @@ const swaggerOptions = {
 };
 
 // Serve Swagger UI at /docs
-router.use('/docs', swaggerUi.serve);
-router.get('/docs', swaggerUi.setup(openApiSpec, swaggerOptions));
+if (docsEnabled) {
+  router.use('/docs', swaggerUi.serve);
+  router.get('/docs', swaggerUi.setup(openApiSpec, swaggerOptions));
+}
 
 // Serve Redoc at /redoc
 router.get('/redoc', (_req, res) => {
+  if (!docsEnabled) {
+    res.status(404).json({ error: 'Documentation is disabled' });
+    return;
+  }
   res.send(`
     <!DOCTYPE html>
     <html>
@@ -60,12 +71,20 @@ router.get('/redoc', (_req, res) => {
 
 // Serve raw OpenAPI spec at /openapi.yaml
 router.get('/openapi.yaml', (_req, res) => {
+  if (!docsEnabled) {
+    res.status(404).json({ error: 'Documentation is disabled' });
+    return;
+  }
   res.setHeader('Content-Type', 'text/yaml');
   res.sendFile(openApiPath);
 });
 
 // Serve OpenAPI spec as JSON at /openapi.json
 router.get('/openapi.json', (_req, res) => {
+  if (!docsEnabled) {
+    res.status(404).json({ error: 'Documentation is disabled' });
+    return;
+  }
   res.json(openApiSpec);
 });
 

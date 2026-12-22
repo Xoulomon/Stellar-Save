@@ -1,19 +1,21 @@
 /**
  * formatting.test.ts
  *
- * Comprehensive tests for @shared-utils/formatting covering every case that
- * was previously tested in the frontend's local test files, plus additional
- * cases for completeness.
+ * Comprehensive tests for @stellar-save/shared-utils formatting helpers using
+ * a deterministic fake clock instead of wall-clock Date.now().
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import {
+  formatAddress,
   formatAmount,
   formatDate,
-  formatDateRelative,
   formatDateAbsolute,
-  formatAddress,
+  formatDateRelative,
 } from '../formatting';
+
+const FIXED_NOW = new Date('2026-01-15T12:00:00.000Z');
 
 // ── formatAmount ──────────────────────────────────────────────────────────────
 
@@ -50,9 +52,10 @@ describe('formatAmount', () => {
     expect(formatAmount(0)).toBe('0 XLM');
   });
 
-  it('handles NaN input', () => {
+  it('handles NaN input with and without symbol', () => {
     expect(formatAmount(NaN)).toBe('0 XLM');
     expect(formatAmount('not-a-number')).toBe('0 XLM');
+    expect(formatAmount(NaN, { showSymbol: false })).toBe('0');
   });
 
   it('handles negative amounts', () => {
@@ -69,31 +72,68 @@ describe('formatAmount', () => {
 // ── formatDate ────────────────────────────────────────────────────────────────
 
 describe('formatDate', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('throws for invalid date input', () => {
     expect(() => formatDate('not-a-date')).toThrow('Invalid date input');
   });
 
   it('formats an absolute date string', () => {
-    // Fixed timestamp so the test is deterministic
     const result = formatDate(new Date('2024-01-15T15:45:00Z'), { mode: 'absolute' });
     expect(result).toMatch(/Jan 15, 2024/);
   });
 
   it('returns a past relative string for an old date', () => {
-    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000); // ~30 days ago
+    const old = new Date(FIXED_NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
     const result = formatDate(old, { mode: 'relative', maxRelativeUnit: 'day' });
-    // Should match something like "30 days ago"
     expect(result).toMatch(/\d+|ago|day/i);
   });
 
-  it('returns compact remaining for a near-future date', () => {
-    const soon = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000); // 2d 3h
-    const result = formatDate(soon);
-    expect(result).toMatch(/\d+d \d+h/);
+  it('returns compact remaining for near-future dates across days, hours, and minutes', () => {
+    const daysOut = new Date(FIXED_NOW.getTime() + 2 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000);
+    expect(formatDate(daysOut)).toBe('2d 3h');
+
+    const hoursOut = new Date(FIXED_NOW.getTime() + 3 * 60 * 60 * 1000 + 15 * 60 * 1000);
+    expect(formatDate(hoursOut)).toBe('3h 15m');
+
+    const minsOut = new Date(FIXED_NOW.getTime() + 45 * 60 * 1000);
+    expect(formatDate(minsOut)).toBe('45m');
+  });
+
+  it('supports every maxRelativeUnit ceiling and falls back to short date', () => {
+    expect(
+      formatDate(new Date(FIXED_NOW.getTime() - 25 * 1000), { maxRelativeUnit: 'second' })
+    ).toBe('25 seconds ago');
+    expect(
+      formatDate(new Date(FIXED_NOW.getTime() - 12 * 60 * 1000), { maxRelativeUnit: 'minute' })
+    ).toBe('12 minutes ago');
+    expect(
+      formatDate(new Date(FIXED_NOW.getTime() - 5 * 60 * 60 * 1000), { maxRelativeUnit: 'hour' })
+    ).toBe('5 hours ago');
+    expect(
+      formatDate(new Date(FIXED_NOW.getTime() - 3 * 24 * 60 * 60 * 1000), {
+        maxRelativeUnit: 'day',
+      })
+    ).toBe('3 days ago');
+    expect(
+      formatDate(new Date(FIXED_NOW.getTime() - 65 * 24 * 60 * 60 * 1000), {
+        maxRelativeUnit: 'month',
+      })
+    ).toBe('2 months ago');
+    expect(formatDate(new Date(FIXED_NOW.getTime() - 400 * 24 * 60 * 60 * 1000))).toMatch(
+      /Dec \d+/
+    );
   });
 
   it('formatDateRelative delegates to relative mode', () => {
-    const old = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const old = new Date(FIXED_NOW.getTime() - 7 * 24 * 60 * 60 * 1000);
     const r1 = formatDateRelative(old, { maxRelativeUnit: 'day' });
     const r2 = formatDate(old, { mode: 'relative', maxRelativeUnit: 'day' });
     expect(r1).toBe(r2);
@@ -125,6 +165,10 @@ describe('formatAddress', () => {
     expect(formatAddress(ADDR, { prefixChars: 4, suffixChars: 6 })).toBe('GAAZ...U6VJ6Q');
   });
 
+  it('uses a custom ellipsis when provided', () => {
+    expect(formatAddress(ADDR, { ellipsis: '…' })).toBe('GAAZI4…VJ6Q');
+  });
+
   it('returns address as-is when shorter than prefix + suffix', () => {
     expect(formatAddress('GABC', { prefixChars: 4, suffixChars: 4 })).toBe('GABC');
   });
@@ -136,6 +180,6 @@ describe('formatAddress', () => {
   it('handles a full 56-character Stellar address', () => {
     const full = 'G' + 'A'.repeat(55);
     const result = formatAddress(full);
-    expect(result).toBe(`GAAAAAA...AAAA`);
+    expect(result).toBe('GAAAAA...AAAA');
   });
 });

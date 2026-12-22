@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { config } from '../config';
 import { PinningQueue } from '../ipfs';
 import { AppError } from '../lib/errors';
+import { runInTransaction } from '../lib/transaction';
 
 import type { IpfsClient, PinningService, GroupMetadataCache, IpfsMonitor } from '../ipfs';
 import type { Request, Response, NextFunction } from 'express';
@@ -69,7 +70,11 @@ export function createIpfsRouter(
           new AppError('MISSING_FIELDS', 'cid, groupId, and contractId are required', 400)
         );
       }
-      const job = await pinning.pinContent(cid, groupId, contractId, priority ?? 0);
+      const job = await runInTransaction(async () => {
+        const created = await pinning.pinContent(cid, groupId, contractId, priority ?? 0);
+        await metadataCache.invalidate(groupId, contractId);
+        return created;
+      });
       res.status(201).json(job);
     } catch (err) {
       next(new AppError('PIN_CONTENT_FAILED', 'Failed to pin content', 500, String(err)));
@@ -83,7 +88,11 @@ export function createIpfsRouter(
       if (!groupId || !contractId) {
         return next(new AppError('MISSING_FIELDS', 'groupId and contractId are required', 400));
       }
-      const job = await pinning.unpinContent(cid, groupId, contractId);
+      const job = await runInTransaction(async () => {
+        const removed = await pinning.unpinContent(cid, groupId, contractId);
+        await metadataCache.invalidate(groupId, contractId);
+        return removed;
+      });
       res.json(job);
     } catch (err) {
       next(new AppError('UNPIN_CONTENT_FAILED', 'Failed to unpin content', 500, String(err)));
@@ -93,7 +102,13 @@ export function createIpfsRouter(
   router.post('/pins/:cid/retry', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { cid } = req.params;
-      const job = await PinningQueue.retryFailed(cid);
+      const job = await runInTransaction(async () => {
+        const retried = await PinningQueue.retryFailed(cid);
+        if (retried) {
+          await metadataCache.invalidate(retried.groupId, retried.contractId);
+        }
+        return retried;
+      });
       if (!job)
         return next(new AppError('FAILED_JOB_NOT_FOUND', 'No failed job found for this CID', 404));
       res.json(job);
@@ -104,7 +119,11 @@ export function createIpfsRouter(
 
   router.post('/verify', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const result = await pinning.verifyAllPins();
+      const result = await runInTransaction(async () => {
+        const verification = await pinning.verifyAllPins();
+        await metadataCache.invalidateAll();
+        return verification;
+      });
       res.json(result);
     } catch (err) {
       next(new AppError('VERIFICATION_FAILED', 'Verification failed', 500, String(err)));
@@ -159,7 +178,13 @@ export function createIpfsRouter(
   router.post(
     '/alerts/:alertId/acknowledge',
     async (req: Request, res: Response, next: NextFunction) => {
-      const ok = monitor.acknowledge(req.params.alertId);
+      const ok = await runInTransaction(async () => {
+        const acknowledged = monitor.acknowledge(req.params.alertId);
+        if (acknowledged) {
+          await metadataCache.invalidateAll();
+        }
+        return acknowledged;
+      });
       if (!ok) return next(new AppError('ALERT_NOT_FOUND', 'Alert not found', 404));
       res.json({ acknowledged: true });
     }

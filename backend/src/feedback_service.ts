@@ -1,3 +1,6 @@
+import { config } from './config';
+import { runInTransaction } from './db/transaction';
+
 export interface FeedbackInput {
   userId?: string;
   category: 'bug' | 'feature' | 'general' | 'other';
@@ -15,29 +18,58 @@ export class FeedbackService {
     if (!['bug', 'feature', 'general', 'other'].includes(input.category)) {
       throw new Error('invalid category');
     }
-    return this.prisma.feedback.create({ data: input });
+    return runInTransaction(this.prisma, async (tx) => {
+      const created = await tx.feedback.create({ data: input });
+      if (config.feedback.autoNotify) {
+        await tx.feedbackAudit?.create?.({
+          data: {
+            feedbackId: created.id,
+            action: 'created',
+            actorId: input.userId ?? null,
+          },
+        });
+      }
+      return created;
+    });
   }
 
   async list(filter: { category?: string; status?: string; limit?: number; offset?: number } = {}) {
     const where: Record<string, string> = {};
     if (filter.category) where.category = filter.category;
     if (filter.status) where.status = filter.status;
+    const maxLimit = config.feedback.maxListLimit;
+    const take = Math.min(filter.limit ?? 50, maxLimit);
     return this.prisma.feedback.findMany({
       where,
       orderBy: [{ votes: 'desc' }, { createdAt: 'desc' }],
-      take: filter.limit ?? 50,
+      take,
       skip: filter.offset ?? 0,
     });
   }
 
   async vote(id: string) {
-    return this.prisma.feedback.update({ where: { id }, data: { votes: { increment: 1 } } });
+    return runInTransaction(this.prisma, async (tx) => {
+      const updated = await tx.feedback.update({
+        where: { id },
+        data: { votes: { increment: 1 } },
+      });
+      await tx.feedbackAudit?.create?.({
+        data: { feedbackId: id, action: 'voted', actorId: null },
+      });
+      return updated;
+    });
   }
 
   async respond(id: string, response: string, status?: string) {
-    return this.prisma.feedback.update({
-      where: { id },
-      data: { response, respondedAt: new Date(), ...(status ? { status } : {}) },
+    return runInTransaction(this.prisma, async (tx) => {
+      const updated = await tx.feedback.update({
+        where: { id },
+        data: { response, respondedAt: new Date(), ...(status ? { status } : {}) },
+      });
+      await tx.feedbackAudit?.create?.({
+        data: { feedbackId: id, action: 'responded', actorId: null },
+      });
+      return updated;
     });
   }
 }

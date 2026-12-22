@@ -172,14 +172,15 @@ app.use(sanitizeInputMiddleware);
 
 ```typescript
 import {
-  sanitizeGroupMetadataMiddleware,
+  sanitizeGroupInputMiddleware,
   sanitizeProfileMiddleware,
+  sanitizeCommentMiddleware,
   InputSanitizer,
 } from './input_sanitization_middleware';
 
 // Group metadata
 router.post('/groups',
-  sanitizeGroupMetadataMiddleware,
+  sanitizeGroupInputMiddleware,
   createGroupHandler
 );
 
@@ -189,9 +190,19 @@ router.put('/profile',
   updateProfileHandler
 );
 
-// Manual sanitization
-const safeComment = InputSanitizer.sanitizeComment(userComment);
+// Comments (sanitized once at the request boundary)
+router.post('/comments',
+  sanitizeCommentMiddleware,
+  createCommentHandler
+);
 ```
+
+Sanitization is applied once per request at the route boundary. Do not stack
+the general `sanitizeInputMiddleware` with field-specific middleware, because
+HTML entity encoding is not idempotent and a second pass would encode entities
+again. XSS payloads are HTML-encoded, SQL injection patterns are rejected
+when `stripSql` is enabled, and field-specific length limits are enforced
+before the handler receives the value.
 
 #### Security Headers
 

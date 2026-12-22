@@ -42,6 +42,10 @@ missing, the local fallback is `postgresql://user:pass@localhost:5432/stellar_sa
 | `STELLAR_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` |
 | `SOROBAN_POOL_SIZE` | `5`; digits, converted to a number |
 | `SOROBAN_POOL_TIMEOUT_MS` | `5000`; digits, converted to a number |
+| `SOROBAN_RPC_TIMEOUT_MS` | `8000`; positive digits, converted to a number |
+| `SOROBAN_RPC_RETRY_ATTEMPTS` | `3`; positive digits, converted to a number |
+| `REQUEST_BODY_LIMIT` | `1mb`; byte size with optional `b`, `kb`, `mb`, or `gb` suffix |
+| `REQUEST_TIMEOUT_MS` | `30000`; positive digits, converted to a number |
 | `RPC_BREAKER_TIMEOUT_MS` | `8000`; digits, converted to a number |
 | `RPC_BREAKER_ERROR_THRESHOLD_PCT` | `50`; digits, converted to a number |
 | `RPC_BREAKER_RESET_TIMEOUT_MS` | `15000`; digits, converted to a number |

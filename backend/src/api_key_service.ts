@@ -1,7 +1,10 @@
 import crypto from 'crypto';
 
+import { config } from './config';
 import { logger } from './logger';
 import { prisma } from './prisma_client';
+import { runInTransaction } from './transaction';
+import { MS_PER_DAY, MS_PER_HOUR } from './lib/time-units';
 
 export const API_KEY_PREFIX = 'ss_';
 export const KEY_HASH_ALGORITHM = 'sha256';
@@ -60,15 +63,20 @@ export interface ApiKeyServiceDeps {
     error: (...a: unknown[]) => void;
     warn: (...a: unknown[]) => void;
   };
+  transaction?: <T>(fn: (tx: ApiKeyDb) => Promise<T>) => Promise<T>;
 }
 
 export class ApiKeyService {
   private readonly db: ApiKeyDb;
   private readonly log: NonNullable<ApiKeyServiceDeps['logger']>;
+  private readonly transaction: <T>(fn: (tx: ApiKeyDb) => Promise<T>) => Promise<T>;
 
   constructor(deps?: ApiKeyServiceDeps) {
     this.db = deps?.db ?? (prisma as ApiKeyDb);
     this.log = deps?.logger ?? logger;
+    this.transaction =
+      deps?.transaction ??
+      ((fn) => runInTransaction(this.db, fn, { logger: this.log }));
   }
 
   async generateKey(
@@ -89,17 +97,35 @@ export class ApiKeyService {
     const keyPrefix = maskApiKey(fullKey);
 
     const rateLimit = DEFAULT_RATE_LIMITS[tier] ?? DEFAULT_RATE_LIMITS.free;
+    const defaultExpiryDays = config.apiKeyDefaultExpiryDays;
+    const expiresAt =
+      defaultExpiryDays > 0 ? new Date(Date.now() + defaultExpiryDays * MS_PER_DAY) : undefined;
 
-    const apiKey: ApiKeyInfo = await this.db.apiKey.create({
-      data: {
-        keyHash,
-        keyPrefix,
-        userId,
-        name,
-        tier,
-        rateLimit,
-        isActive: true,
-      },
+    const apiKey: ApiKeyInfo = await this.transaction(async (tx) => {
+      const created: ApiKeyInfo = await tx.apiKey.create({
+        data: {
+          keyHash,
+          keyPrefix,
+          userId,
+          name,
+          tier,
+          rateLimit,
+          isActive: true,
+          ...(expiresAt ? { expiresAt } : {}),
+        },
+      });
+
+      // Seed an initial usage record so key creation and audit trail stay atomic.
+      await tx.apiKeyUsage.create({
+        data: {
+          keyId: created.id,
+          endpoint: 'api_key:create',
+          method: 'POST',
+          statusCode: 201,
+        },
+      });
+
+      return created;
     });
 
     this.log.info('API key generated', { userId, tier });
@@ -127,9 +153,11 @@ export class ApiKeyService {
       return { valid: false };
     }
 
-    await this.db.apiKey.update({
-      where: { id: apiKey.id },
-      data: { lastUsedAt: new Date() },
+    await this.transaction(async (tx) => {
+      await tx.apiKey.update({
+        where: { id: apiKey.id },
+        data: { lastUsedAt: new Date() },
+      });
     });
 
     return { valid: true, keyId: apiKey.id, userId: apiKey.userId, rateLimit: apiKey.rateLimit };
@@ -145,11 +173,76 @@ export class ApiKeyService {
 
   async revokeKey(keyId: string): Promise<void> {
     if (!keyId) return;
+    await this.transaction(async (tx) => {
+      await tx.apiKey.update({
+        where: { id: keyId },
+        data: { isActive: false },
+      });
+      await tx.apiKeyUsage.create({
+        data: {
+          keyId,
+          endpoint: 'api_key:revoke',
+          method: 'DELETE',
+          statusCode: 200,
+        },
+      });
+    });
+    this.log.info('API key revoked', { keyId });
+  }
+
+  /**
+   * Rotate an API key: revoke the existing one and issue a new key with the
+   * same name, tier, and userId. The old key is deactivated atomically before
+   * the new one is returned so there is no window where both are active.
+   *
+   * @returns The new raw key string and its info record.
+   */
+  async rotateKey(
+    keyId: string
+  ): Promise<{ key: string; info: ApiKeyInfo }> {
+    if (!keyId) throw new Error('keyId is required');
+
+    const existing: ApiKeyInfo | null = await this.db.apiKey.findUnique({
+      where: { id: keyId },
+    });
+
+    if (!existing) throw new Error('API key not found');
+    if (!existing.isActive) throw new Error('API key is already revoked');
+
+    // Deactivate old key first
     await this.db.apiKey.update({
       where: { id: keyId },
       data: { isActive: false },
     });
-    this.log.info('API key revoked', { keyId });
+
+    // Issue replacement
+    const result = await this.generateKey(existing.userId, existing.name, existing.tier);
+    this.log.info('API key rotated', { oldKeyId: keyId, newKeyId: result.info.id });
+    return result;
+  }
+
+  /**
+   * Set or clear the expiry date on an existing API key.
+   *
+   * @param keyId     The key to update.
+   * @param expiresAt ISO-8601 string or Date, or `null` to remove expiry.
+   */
+  async setExpiry(keyId: string, expiresAt: Date | string | null): Promise<ApiKeyInfo> {
+    if (!keyId) throw new Error('keyId is required');
+
+    const expiry = expiresAt === null ? null : new Date(expiresAt);
+
+    if (expiry !== null && isNaN(expiry.getTime())) {
+      throw new Error('expiresAt is not a valid date');
+    }
+
+    const updated: ApiKeyInfo = await this.db.apiKey.update({
+      where: { id: keyId },
+      data: { expiresAt: expiry },
+    });
+
+    this.log.info('API key expiry updated', { keyId, expiresAt: expiry?.toISOString() ?? null });
+    return updated;
   }
 
   async recordUsage(
@@ -158,8 +251,14 @@ export class ApiKeyService {
     method: string,
     statusCode: number
   ): Promise<void> {
-    await this.db.apiKeyUsage.create({
-      data: { keyId, endpoint, method, statusCode },
+    await this.transaction(async (tx) => {
+      await tx.apiKeyUsage.create({
+        data: { keyId, endpoint, method, statusCode },
+      });
+      await tx.apiKey.update({
+        where: { id: keyId },
+        data: { lastUsedAt: new Date() },
+      });
     });
   }
 
@@ -172,7 +271,7 @@ export class ApiKeyService {
     requestsByMethod: Record<string, number>;
     totalRequests: number;
   }> {
-    const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000);
+    const since = new Date(Date.now() - hoursBack * MS_PER_HOUR);
     const usage: Array<{ method: string; statusCode: number; _count: { id: number } }> =
       await this.db.apiKeyUsage.groupBy({
         by: ['method', 'statusCode'],

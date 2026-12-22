@@ -18,9 +18,11 @@
  */
 import { Counter, Gauge } from 'prom-client';
 
+import { config } from './config';
 import { logger } from './logger';
 import { registry } from './metrics';
 import { prisma } from './prisma_client';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 // ── Prometheus metrics ────────────────────────────────────────────────────────
 
@@ -79,8 +81,8 @@ const DEFAULT_CONFIG: MonitorConfig = {
   payoutSpikeThreshold: 10,
   errorSpikeThreshold: 5,
   revertThreshold: 3,
-  rollingWindowMs: 5 * 60 * 1000,
-  pollIntervalMs: 60 * 1000,
+  rollingWindowMs: 5 * MS_PER_MINUTE,
+  pollIntervalMs: config.onChainMonitor.pollIntervalMs,
 };
 
 // ── Event-type helpers ────────────────────────────────────────────────────────

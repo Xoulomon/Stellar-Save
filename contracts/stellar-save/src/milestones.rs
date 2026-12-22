@@ -1,5 +1,6 @@
 use crate::auth::is_active_member;
-use crate::error::StellarSaveError;
+use crate::errors::ContractError as StellarSaveError;
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
@@ -77,7 +78,7 @@ pub fn update_streak(env: &Env, group_id: u64, member: Address, cycle: u32) {
         streak.best_streak = new_streak;
     }
 
-    env.storage().persistent().set(&key, &streak);
+    env.set_persistent(&key, &streak);
 
     // Emit MilestoneReached for every threshold crossed by this contribution.
     for &threshold in MILESTONE_THRESHOLDS.iter() {

@@ -19,6 +19,7 @@ import { logger } from './logger';
 import { registry } from './metrics';
 
 import type { Request, Response, NextFunction } from 'express';
+import { MS_PER_HOUR, MS_PER_MINUTE } from './lib/time-units';
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
@@ -114,8 +115,8 @@ function flagAnomaly(req: Request, reason: string, detail: Record<string, unknow
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const WINDOW_15_MIN = 15 * 60 * 1000;
-const WINDOW_1_HOUR = 60 * 60 * 1000;
+const WINDOW_15_MIN = 15 * MS_PER_MINUTE;
+const WINDOW_1_HOUR = MS_PER_HOUR;
 
 // Stricter per-IP limit for ramp endpoints
 const IP_MAX_PER_15_MIN = 5;

@@ -6,6 +6,12 @@ import { useGroup } from './useGroup';
 import type { CycleRate, GroupAnalyticsResult } from '../types/analytics';
 import type { GroupCycle, GroupContribution } from '../utils/groupApi';
 
+/** Safely read an optional `cycles` array off a group-like object. */
+export function getCycles(group: object): GroupCycle[] {
+  const cycles = (group as { cycles?: unknown }).cycles;
+  return Array.isArray(cycles) ? (cycles as GroupCycle[]) : [];
+}
+
 /**
  * Computes per-cycle contribution rates from cycles and contributions.
  * A contribution is counted for a cycle if its timestamp falls within
@@ -80,13 +86,13 @@ export function useGroupAnalytics(groupId: string | null | undefined): GroupAnal
     // Since useGroup returns GroupDetail (no cycles array), we fall back to an empty array
     // and let the contributions hook supply cycle context via currentCycle.
     // When the API is wired to real data, cycles will be available on the group object.
-    const cycles: GroupCycle[] = (group as unknown as { cycles?: GroupCycle[] }).cycles ?? [];
+    const cycles: GroupCycle[] = getCycles(group);
     return computeCycleRates(cycles, contributions, group.maxMembers);
   }, [group, contributions]);
 
   const onTimePercent = useMemo<number | null>(() => {
     if (isLoading || !group) return null;
-    const cycles: GroupCycle[] = (group as unknown as { cycles?: GroupCycle[] }).cycles ?? [];
+    const cycles: GroupCycle[] = getCycles(group);
     return computeOnTimePercent(cycles, contributions, group.maxMembers ?? 0);
   }, [group, contributions, isLoading]);
 

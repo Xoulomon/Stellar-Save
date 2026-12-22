@@ -11,12 +11,13 @@
 import * as sgMail from '@sendgrid/mail';
 import { withRetry } from '@stellar-save/shared-utils';
 
-import { config } from '../config';
-import { emailRetryPolicy } from '../lib/retry_policies';
-import { logger } from '../logger';
+import { config } from '../../config';
+import { emailRetryPolicy } from '../../lib/retry_policies';
+import { logger } from '../../logger';
 import { calculateReminderSchedules } from './reminder_scheduler';
 import { notificationPreferenceRepository } from '../modules/notifications/notification-preference.repository';
 import { prisma } from '../prisma_client';
+import { runInTransaction, type TransactionClient } from '../lib/transaction';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -129,14 +130,16 @@ export async function sendContributionReminder(
   member: Member,
   groupId: string,
   deadline: Date,
-  window: ReminderWindow = '24h'
+  window: ReminderWindow = '24h',
+  tx?: TransactionClient
 ): Promise<ReminderResult> {
   const apiKey = config.sendgrid.apiKey;
   const fromEmail = config.sendgrid.fromEmail;
   const appUrl = config.urls.app;
+  const db = tx ?? prisma;
 
   try {
-    const prefs = await notificationPreferenceRepository.findByUserId(member.userId);
+    const prefs = await notificationPreferenceRepository.findByUserId(member.userId, tx);
 
     if (prefs && (!prefs.emailNotifications || !prefs.contributionReminders)) {
       logger.info('Skipping reminder — user opted out', { userId: member.userId, groupId });
@@ -152,7 +155,7 @@ export async function sendContributionReminder(
       ? `${appUrl}/notifications/unsubscribe/${prefs.unsubscribeToken}`
       : `${appUrl}/notifications/unsubscribe`;
 
-    const groupEvent = await prisma.contractEvent.findFirst({
+    const groupEvent = await db.contractEvent.findFirst({
       where: { contractId: groupId, eventType: 'group_created' },
       orderBy: { timestamp: 'desc' },
     });
@@ -206,7 +209,7 @@ export async function sendContributionReminder(
 
     const messageId: string = (response.headers['x-message-id'] as string) ?? '';
 
-    await prisma.notification.create({
+    await db.notification.create({
       data: {
         userId: member.userId,
         templateId: `contribution_reminder_${window}`,
@@ -236,7 +239,7 @@ export async function sendContributionReminder(
       error: reason,
     });
 
-    await prisma.notification
+    await db.notification
       .create({
         data: {
           userId: member.userId,
@@ -269,59 +272,61 @@ export async function scheduleContributionReminders(
   groupId: string,
   deadline: Date
 ): Promise<string[]> {
-  const queuedIds: string[] = [];
+  return runInTransaction(async (tx) => {
+    const queuedIds: string[] = [];
 
-  for (const member of members) {
-    // Fetch user preferences if available to pass to pure scheduler
-    const prefsRecord = await notificationPreferenceRepository.findByUserId(member.userId);
+    for (const member of members) {
+      // Fetch user preferences if available to pass to pure scheduler
+      const prefsRecord = await notificationPreferenceRepository.findByUserId(member.userId, tx);
 
-    const slots = calculateReminderSchedules({
-      deadline,
-      preferences: prefsRecord ?? undefined,
-      now: new Date(),
-    });
+      const slots = calculateReminderSchedules({
+        deadline,
+        preferences: prefsRecord ?? undefined,
+        now: new Date(),
+      });
 
-    for (const slot of slots) {
-      if (slot.isMuted) {
-        logger.debug('Skipping reminder slot', {
+      for (const slot of slots) {
+        if (slot.isMuted) {
+          logger.debug('Skipping reminder slot', {
+            userId: member.userId,
+            groupId,
+            window: slot.window,
+            reason: slot.skipReason,
+          });
+          continue;
+        }
+
+        const queued = await tx.notificationQueue.create({
+          data: {
+            userId: member.userId,
+            templateKey: `contribution_reminder_${slot.window}`,
+            recipient: member.email,
+            templateData: {
+              memberName: member.name,
+              memberEmail: member.email,
+              groupId,
+              deadline: deadline.toISOString(),
+              window: slot.window,
+            },
+            notificationType: 'email',
+            priority: slot.window === '24h' ? 10 : 5,
+            scheduledFor: slot.scheduledTime,
+          },
+        });
+
+        queuedIds.push(queued.id);
+        logger.info('Reminder queued', {
+          queueId: queued.id,
           userId: member.userId,
           groupId,
           window: slot.window,
-          reason: slot.skipReason,
-        });
-        continue;
-      }
-
-      const queued = await prisma.notificationQueue.create({
-        data: {
-          userId: member.userId,
-          templateKey: `contribution_reminder_${slot.window}`,
-          recipient: member.email,
-          templateData: {
-            memberName: member.name,
-            memberEmail: member.email,
-            groupId,
-            deadline: deadline.toISOString(),
-            window: slot.window,
-          },
-          notificationType: 'email',
-          priority: slot.window === '24h' ? 10 : 5,
           scheduledFor: slot.scheduledTime,
-        },
-      });
-
-      queuedIds.push(queued.id);
-      logger.info('Reminder queued', {
-        queueId: queued.id,
-        userId: member.userId,
-        groupId,
-        window: slot.window,
-        scheduledFor: slot.scheduledTime,
-      });
+        });
+      }
     }
-  }
 
-  return queuedIds;
+    return queuedIds;
+  });
 }
 
 /**
@@ -342,11 +347,6 @@ export async function processDueReminders(batchSize = 50): Promise<number> {
   let sent = 0;
 
   for (const job of due) {
-    await prisma.notificationQueue.update({
-      where: { id: job.id },
-      data: { status: 'processing' },
-    });
-
     const data = (job.templateData as Record<string, unknown>) ?? {};
     const window = ((data.window as string) ?? '24h') as ReminderWindow;
     const deadline = new Date((data.deadline as string) || Date.now());
@@ -357,19 +357,29 @@ export async function processDueReminders(batchSize = 50): Promise<number> {
       name: (data.memberName as string) ?? job.recipient,
     };
 
-    const result = await sendContributionReminder(
-      member,
-      (data.groupId as string) || '',
-      deadline,
-      window
-    );
+    const result = await runInTransaction(async (tx) => {
+      await tx.notificationQueue.update({
+        where: { id: job.id },
+        data: { status: 'processing' },
+      });
 
-    await prisma.notificationQueue.update({
-      where: { id: job.id },
-      data: {
-        status: result.status === 'sent' ? 'completed' : 'failed',
-        processedAt: new Date(),
-      },
+      const reminderResult = await sendContributionReminder(
+        member,
+        (data.groupId as string) || '',
+        deadline,
+        window,
+        tx
+      );
+
+      await tx.notificationQueue.update({
+        where: { id: job.id },
+        data: {
+          status: reminderResult.status === 'sent' ? 'completed' : 'failed',
+          processedAt: new Date(),
+        },
+      });
+
+      return reminderResult;
     });
 
     if (result.status === 'sent') sent++;

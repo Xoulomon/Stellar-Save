@@ -7,13 +7,15 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/index.mjs",
-      "require": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "require": "./dist/index.js"
     }
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json",
+    "generate:bindings": "node scripts/generate-contract-bindings.mjs",
+    "check:bindings": "node scripts/generate-contract-bindings.mjs --check",
+    "build": "pnpm run generate:bindings && tsc --project tsconfig.json",
     "typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.test.json --noEmit",
     "test": "vitest run",
     "lint": "eslint src",

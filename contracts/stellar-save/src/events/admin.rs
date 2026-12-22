@@ -1,3 +1,4 @@
+use super::topics;
 use soroban_sdk::{contracttype, Address, Env, String};
 
 pub const ADMIN_SCHEMA_VERSION: u32 = 1;
@@ -38,7 +39,7 @@ pub struct ContractUpgraded {
 
 pub fn emit_contract_paused(env: &Env, admin: Address, timestamp: u64) {
     env.events().publish(
-        ("contract_paused",),
+        (topics::CONTRACT_PAUSED,),
         ContractPaused {
             schema_version: ADMIN_SCHEMA_VERSION,
             admin,
@@ -49,7 +50,7 @@ pub fn emit_contract_paused(env: &Env, admin: Address, timestamp: u64) {
 
 pub fn emit_contract_unpaused(env: &Env, admin: Address, timestamp: u64) {
     env.events().publish(
-        ("contract_unpaused",),
+        (topics::CONTRACT_UNPAUSED,),
         ContractUnpaused {
             schema_version: ADMIN_SCHEMA_VERSION,
             admin,
@@ -66,7 +67,7 @@ pub fn emit_contract_upgraded(
     upgraded_at: u64,
 ) {
     env.events().publish(
-        ("contract_upgraded",),
+        (topics::CONTRACT_UPGRADED,),
         ContractUpgraded {
             schema_version: ADMIN_SCHEMA_VERSION,
             upgraded_by,
@@ -88,7 +89,7 @@ pub fn emit_dispute_raised(
     raised_at: u64,
 ) {
     env.events().publish(
-        ("dispute_raised",),
+        (topics::DISPUTE_RAISED,),
         (
             group_id,
             raised_by,
@@ -109,7 +110,7 @@ pub fn emit_dispute_resolved(
     resolved_at: u64,
 ) {
     env.events().publish(
-        ("dispute_resolved",),
+        (topics::DISPUTE_RESOLVED,),
         (group_id, resolved_by, resolution, resolved_at),
     );
 }

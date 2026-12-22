@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { z, ZodTypeAny, ZodError } from 'zod';
+import { ValidationError } from './error_middleware';
 
 /**
  * Single boundary for input sanitization and DTO validation.
@@ -112,13 +113,15 @@ export function validate(targets: ValidationTargets) {
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        res.status(400).json({
-          error: 'Validation failed',
-          details: error.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          })),
-        });
+        next(
+          new ValidationError(
+            'Validation failed',
+            error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              message: issue.message,
+            })),
+          ),
+        );
         return;
       }
       next(error);

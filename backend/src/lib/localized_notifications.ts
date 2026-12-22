@@ -12,12 +12,16 @@ import { NotificationService } from '../notification_service';
 import { prisma } from '../prisma_client';
 import { t } from './i18n';
 import { logger } from '../logger';
+import { config } from '../config';
 
 import type { NotificationKey } from './i18n';
 
 const notificationService = new NotificationService();
 
-/** Fetch the user's stored locale preference, defaulting to 'en'. */
+/** Default locale used when no preference is stored or the locale is unsupported. */
+const DEFAULT_LOCALE = config.i18n?.defaultLocale ?? 'en';
+
+/** Fetch the user's stored locale preference, defaulting to the configured default. */
 async function getUserLocale(userId: string): Promise<string> {
   try {
     const pref = await (
@@ -30,10 +34,10 @@ async function getUserLocale(userId: string): Promise<string> {
       where: { userId },
       select: { locale: true },
     });
-    return pref?.locale ?? 'en';
+    return pref?.locale ?? DEFAULT_LOCALE;
   } catch {
     // locale column may not exist yet in older deployments — fall back silently
-    return 'en';
+    return DEFAULT_LOCALE;
   }
 }
 

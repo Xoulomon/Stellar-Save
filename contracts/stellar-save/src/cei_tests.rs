@@ -24,14 +24,17 @@
 extern crate std;
 
 use soroban_sdk::{
-    contract, contractimpl, symbol_short, testutils::Address as _, Address, Env, Symbol,
+    contract, contractimpl, symbol_short,
+    testutils::{Address as _, Ledger as _},
+    Address, Env, Symbol,
 };
 
 use crate::contribution::ContributionRecord;
+use crate::errors::ContractError;
 use crate::group::{Group, GroupStatus, TokenConfig};
 use crate::refund::RefundRecord;
 use crate::storage::StorageKeyBuilder;
-use crate::{StellarSaveClient, StellarSaveContract};
+use crate::StellarSaveContract;
 
 const CONTRIBUTION: i128 = 10_000_000;
 const CYCLE_DURATION: u64 = 604_800;
@@ -111,18 +114,24 @@ impl ReentrantToken {
         let target: Address = env.storage().instance().get(&TARGET).unwrap();
         let group_id: u64 = env.storage().instance().get(&GROUP).unwrap();
         let actor: Address = env.storage().instance().get(&ACTOR).unwrap();
-        let client = StellarSaveClient::new(env, &target);
-
-        let rejected = match mode {
-            MODE_REFUND => client.try_request_refund(&group_id, &0u32, &actor).is_err(),
-            MODE_CONTRIBUTE => client
-                .try_contribute(&group_id, &actor, &CONTRIBUTION)
-                .is_err(),
-            MODE_EMERGENCY_WITHDRAW => client
-                .try_emergency_withdraw(&group_id, &actor)
-                .is_err(),
+        // These entry points are plain `impl` methods (not exported through
+        // `#[contractimpl]`), so the token re-enters in the savings contract's
+        // own frame, which is exactly what an exported call would do.
+        let rejected = env.as_contract(&target, || match mode {
+            MODE_REFUND => {
+                StellarSaveContract::request_refund(env.clone(), group_id, 0u32, actor.clone())
+                    .is_err()
+            }
+            MODE_CONTRIBUTE => {
+                StellarSaveContract::contribute(env.clone(), group_id, actor.clone(), CONTRIBUTION)
+                    .is_err()
+            }
+            MODE_EMERGENCY_WITHDRAW => {
+                StellarSaveContract::emergency_withdraw(env.clone(), group_id, actor.clone())
+                    .is_err()
+            }
             _ => false,
-        };
+        });
 
         env.storage().instance().set(&REJECTED, &rejected);
     }
@@ -133,7 +142,6 @@ impl ReentrantToken {
 struct Fixture<'a> {
     env: Env,
     contract_id: Address,
-    client: StellarSaveClient<'a>,
     token_client: ReentrantTokenClient<'a>,
     member: Address,
 }
@@ -148,7 +156,6 @@ fn setup<'a>(group_id: u64) -> Fixture<'a> {
     let token_client = ReentrantTokenClient::new(&env, &token);
 
     let contract_id = env.register(StellarSaveContract, ());
-    let client = StellarSaveClient::new(&env, &contract_id);
 
     let creator = Address::generate(&env);
     let member = Address::generate(&env);
@@ -196,9 +203,33 @@ fn setup<'a>(group_id: u64) -> Fixture<'a> {
     Fixture {
         env,
         contract_id,
-        client,
         token_client,
         member,
+    }
+}
+
+impl<'a> Fixture<'a> {
+    fn refund(&self, group_id: u64, member: &Address) -> Result<RefundRecord, ContractError> {
+        self.env.as_contract(&self.contract_id, || {
+            StellarSaveContract::request_refund(self.env.clone(), group_id, 0u32, member.clone())
+        })
+    }
+
+    fn contribute(&self, group_id: u64, member: &Address) -> Result<(), ContractError> {
+        self.env.as_contract(&self.contract_id, || {
+            StellarSaveContract::contribute(
+                self.env.clone(),
+                group_id,
+                member.clone(),
+                CONTRIBUTION,
+            )
+        })
+    }
+
+    fn emergency_withdraw(&self, group_id: u64, member: &Address) -> Result<(), ContractError> {
+        self.env.as_contract(&self.contract_id, || {
+            StellarSaveContract::emergency_withdraw(self.env.clone(), group_id, member.clone())
+        })
     }
 }
 
@@ -231,9 +262,7 @@ fn refund_writes_its_record_before_calling_the_token() {
         &fixture.member,
     );
 
-    let record = fixture
-        .client
-        .request_refund(&group_id, &0u32, &fixture.member);
+    let record = fixture.refund(group_id, &fixture.member).unwrap();
 
     // The reentrant call must have been rejected: the record it would duplicate
     // was already committed when the token regained control.
@@ -252,14 +281,12 @@ fn a_second_refund_is_rejected_after_the_first_settles() {
     let group_id = 2u64;
     let fixture = setup(group_id);
 
-    fixture
-        .client
-        .request_refund(&group_id, &0u32, &fixture.member);
+    fixture.refund(group_id, &fixture.member).unwrap();
 
-    assert!(fixture
-        .client
-        .try_request_refund(&group_id, &0u32, &fixture.member)
-        .is_err());
+    assert_eq!(
+        fixture.refund(group_id, &fixture.member),
+        Err(ContractError::AlreadyRefunded)
+    );
 }
 
 #[test]
@@ -284,9 +311,7 @@ fn contribute_records_before_calling_the_token() {
         &fresh_member,
     );
 
-    fixture
-        .client
-        .contribute(&group_id, &fresh_member, &CONTRIBUTION);
+    fixture.contribute(group_id, &fresh_member).unwrap();
 
     // The reentrancy guard set before the token call must still be held when the
     // token calls back.
@@ -317,9 +342,7 @@ fn a_disarmed_token_leaves_the_happy_path_intact() {
     let fixture = setup(group_id);
 
     // No arming: the token behaves like an ordinary SEP-41 implementation.
-    let record = fixture
-        .client
-        .request_refund(&group_id, &0u32, &fixture.member);
+    let record = fixture.refund(group_id, &fixture.member).unwrap();
 
     assert_eq!(record.group_id, group_id);
     assert_eq!(record.cycle, 0);
@@ -338,10 +361,11 @@ fn emergency_withdraw_removes_profile_before_calling_the_token() {
 
     // Seed group balance so emergency_withdraw can deduct
     fixture.env.as_contract(&fixture.contract_id, || {
-        fixture.env.storage().persistent().set(
-            &StorageKeyBuilder::group_balance(group_id),
-            &CONTRIBUTION,
-        );
+        fixture
+            .env
+            .storage()
+            .persistent()
+            .set(&StorageKeyBuilder::group_balance(group_id), &CONTRIBUTION);
     });
 
     fixture.token_client.arm(
@@ -351,9 +375,7 @@ fn emergency_withdraw_removes_profile_before_calling_the_token() {
         &fixture.member,
     );
 
-    let result = fixture
-        .client
-        .try_emergency_withdraw(&group_id, &fixture.member);
+    let result = fixture.emergency_withdraw(group_id, &fixture.member);
     assert!(result.is_ok());
 
     // The reentrant call must have been rejected because the member profile was already removed

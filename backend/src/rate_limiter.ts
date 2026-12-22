@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { MS_PER_MINUTE } from './lib/time-units';
 
 export interface RateLimitPolicy {
   windowMs: number;
@@ -8,16 +9,22 @@ export interface RateLimitPolicy {
 export interface RateLimiterOptions {
   ipPolicy?: RateLimitPolicy;
   userPolicy?: RateLimitPolicy;
+  apiKeyPolicy?: RateLimitPolicy;
   now?: () => number;
+  /** Optional Redis client (or compatible subset) used as the backing store. */
+  redis?: RedisLikeClient;
+  /** Optional key prefix for namespacing Redis keys. */
+  keyPrefix?: string;
 }
 
 export interface AuthenticatedRateLimitRequest extends Request {
   adminId?: string;
   userId?: string;
   user?: { id?: string };
+  apiKey?: string;
 }
 
-interface RateLimitResult {
+export interface RateLimitResult {
   allowed: boolean;
   limit: number;
   remaining: number;
@@ -25,36 +32,132 @@ interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
-class SlidingWindowStore {
-  private readonly store = new Map<string, number[]>();
+/**
+ * Minimal Redis client surface required by the limiter. Compatible with
+ * ioredis and node-redis v4 clients (eval / incr / pexpire / pttl / del).
+ */
+export interface RedisLikeClient {
+  eval(script: string, numKeys: number, ...args: Array<string | number>): Promise<unknown>;
+  incr?(key: string): Promise<number>;
+  pexpire?(key: string, ms: number): Promise<unknown>;
+  pttl?(key: string): Promise<number>;
+  del?(key: string): Promise<unknown>;
+}
 
-  take(key: string, policy: RateLimitPolicy, nowMs: number): RateLimitResult {
-    const cutoff = nowMs - policy.windowMs;
-    const current = (this.store.get(key) ?? []).filter((ts) => ts > cutoff);
+interface StoreEntry {
+  count: number;
+  resetAtMs: number;
+}
 
-    if (current.length >= policy.max) {
-      const resetAtMs = (current[0] ?? nowMs) + policy.windowMs;
-      this.store.set(key, current);
-      return {
-        allowed: false,
-        limit: policy.max,
-        remaining: 0,
-        resetAtMs,
-        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
-      };
+/**
+ * Atomic fixed-window increment script: increments the counter and sets the
+ * expiry on first use, returning [count, pttl].
+ */
+const INCR_WINDOW_LUA = `
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('PTTL', KEYS[1])
+return {current, ttl}
+`;
+
+/**
+ * In-memory fixed-window store used as a fallback when Redis is unavailable
+ * or not configured (e.g. unit tests).
+ */
+export class InMemoryRateLimitStore {
+  private readonly store = new Map<string, StoreEntry>();
+
+  async increment(key: string, windowMs: number, nowMs: number): Promise<{ count: number; resetAtMs: number }> {
+    const existing = this.store.get(key);
+    if (!existing || existing.resetAtMs <= nowMs) {
+      const resetAtMs = nowMs + windowMs;
+      this.store.set(key, { count: 1, resetAtMs });
+      return { count: 1, resetAtMs };
+    }
+    existing.count += 1;
+    return { count: existing.count, resetAtMs: existing.resetAtMs };
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+}
+
+/**
+ * Unified rate limiter supporting keyed limits (IP, user, API key) with
+ * configurable window/max, backed by Redis (atomic INCR + PEXPIRE via Lua)
+ * with an in-memory fallback.
+ */
+export class RateLimiter {
+  private readonly redis?: RedisLikeClient;
+  private readonly fallback = new InMemoryRateLimitStore();
+  private readonly keyPrefix: string;
+  private readonly now: () => number;
+
+  constructor(options: RateLimiterOptions = {}) {
+    this.redis = options.redis;
+    this.keyPrefix = options.keyPrefix ?? 'ratelimit:';
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  private async incrementRedis(key: string, windowMs: number): Promise<{ count: number; resetAtMs: number }> {
+    const redis = this.redis as RedisLikeClient;
+    const result = await redis.eval(INCR_WINDOW_LUA, 1, key, windowMs);
+    if (Array.isArray(result) && result.length >= 2) {
+      const count = Number(result[0]);
+      const ttl = Number(result[1]);
+      const effectiveTtl = ttl > 0 ? ttl : windowMs;
+      return { count, resetAtMs: this.now() + effectiveTtl };
+    }
+    throw new Error('Unexpected Redis rate limiter response');
+  }
+
+  async consume(key: string, policy: RateLimitPolicy): Promise<RateLimitResult> {
+    const nowMs = this.now();
+    const fullKey = `${this.keyPrefix}${key}`;
+
+    let count: number;
+    let resetAtMs: number;
+
+    if (this.redis) {
+      try {
+        const res = await this.incrementRedis(fullKey, policy.windowMs);
+        count = res.count;
+        resetAtMs = res.resetAtMs;
+      } catch {
+        const res = await this.fallback.increment(fullKey, policy.windowMs, nowMs);
+        count = res.count;
+        resetAtMs = res.resetAtMs;
+      }
+    } else {
+      const res = await this.fallback.increment(fullKey, policy.windowMs, nowMs);
+      count = res.count;
+      resetAtMs = res.resetAtMs;
     }
 
-    current.push(nowMs);
-    this.store.set(key, current);
-
-    const resetAtMs = (current[0] ?? nowMs) + policy.windowMs;
+    const allowed = count <= policy.max;
     return {
-      allowed: true,
+      allowed,
       limit: policy.max,
-      remaining: Math.max(0, policy.max - current.length),
+      remaining: Math.max(0, policy.max - count),
       resetAtMs,
-      retryAfterSeconds: Math.max(0, Math.ceil((resetAtMs - nowMs) / 1000)),
+      retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
     };
+  }
+
+  /** Reset a specific key (useful in tests). */
+  async reset(key: string): Promise<void> {
+    const fullKey = `${this.keyPrefix}${key}`;
+    if (this.redis?.del) {
+      try {
+        await this.redis.del(fullKey);
+      } catch {
+        // ignore Redis errors on reset
+      }
+    }
+    this.fallback.clear();
   }
 }
 
@@ -81,6 +184,11 @@ function extractIp(req: Request): string {
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
+function extractApiKey(req: AuthenticatedRateLimitRequest): string | undefined {
+  if (req.apiKey) return req.apiKey;
+  return readHeaderValue(req.headers['x-api-key']);
+}
+
 function applyRateLimitHeaders(res: Response, result: RateLimitResult): void {
   res.setHeader('X-RateLimit-Limit', String(result.limit));
   res.setHeader('X-RateLimit-Remaining', String(result.remaining));
@@ -93,7 +201,7 @@ function sendRateLimited(res: Response, result: RateLimitResult, body: Record<st
 }
 
 // 15-minute window constants
-const WINDOW_15_MIN = 15 * 60 * 1000;
+const WINDOW_15_MIN = 15 * MS_PER_MINUTE;
 
 /**
  * Sliding-window rate limiter.
@@ -102,33 +210,45 @@ const WINDOW_15_MIN = 15 * 60 * 1000;
  * - Authenticated traffic without user id: bypassed.
  */
 export function createRateLimiterMiddleware(options: RateLimiterOptions = {}) {
-  const now = options.now ?? (() => Date.now());
   const ipPolicy: RateLimitPolicy = options.ipPolicy ?? { windowMs: WINDOW_15_MIN, max: 100 };
   const userPolicy: RateLimitPolicy = options.userPolicy ?? { windowMs: WINDOW_15_MIN, max: 200 };
-  const store = new SlidingWindowStore();
+  const apiKeyPolicy: RateLimitPolicy = options.apiKeyPolicy ?? { windowMs: WINDOW_15_MIN, max: 100 };
+  const limiter = new RateLimiter(options);
 
   return (req: AuthenticatedRateLimitRequest, res: Response, next: NextFunction): void => {
-    const nowMs = now();
     const userId = extractUserId(req);
     const authenticated = isAuthenticated(req);
+    const apiKey = extractApiKey(req);
 
     if (authenticated && !userId) {
       next();
       return;
     }
 
-    const key = userId && authenticated ? `user:${userId}` : `ip:${extractIp(req)}`;
-    const policy = userId && authenticated ? userPolicy : ipPolicy;
-    const result = store.take(key, policy, nowMs);
-
-    applyRateLimitHeaders(res, result);
-
-    if (!result.allowed) {
-      sendRateLimited(res, result, { error: 'Too many requests' });
-      return;
+    let key: string;
+    let policy: RateLimitPolicy;
+    if (apiKey) {
+      key = `apikey:${apiKey}`;
+      policy = apiKeyPolicy;
+    } else if (userId && authenticated) {
+      key = `user:${userId}`;
+      policy = userPolicy;
+    } else {
+      key = `ip:${extractIp(req)}`;
+      policy = ipPolicy;
     }
 
-    next();
+    limiter
+      .consume(key, policy)
+      .then((result) => {
+        applyRateLimitHeaders(res, result);
+        if (!result.allowed) {
+          sendRateLimited(res, result, { error: 'Too many requests' });
+          return;
+        }
+        next();
+      })
+      .catch((err) => next(err));
   };
 }
 
@@ -137,26 +257,58 @@ export function createRateLimiterMiddleware(options: RateLimiterOptions = {}) {
  * Applies per-IP: 10 requests per 15 minutes regardless of auth state.
  * Use on any endpoint that validates credentials (login, admin auth, etc.).
  */
-export function createAuthRateLimiterMiddleware(options: Pick<RateLimiterOptions, 'now'> = {}) {
-  const now = options.now ?? (() => Date.now());
+export function createAuthRateLimiterMiddleware(
+  options: Pick<RateLimiterOptions, 'now' | 'redis' | 'keyPrefix'> = {},
+) {
   const policy: RateLimitPolicy = { windowMs: WINDOW_15_MIN, max: 10 };
-  const store = new SlidingWindowStore();
+  const limiter = new RateLimiter(options);
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const nowMs = now();
     const ip = extractIp(req);
-    const result = store.take(`auth:ip:${ip}`, policy, nowMs);
+    limiter
+      .consume(`auth:ip:${ip}`, policy)
+      .then((result) => {
+        applyRateLimitHeaders(res, result);
+        if (!result.allowed) {
+          sendRateLimited(res, result, {
+            error: 'Too many requests',
+            retryAfter: result.retryAfterSeconds,
+          });
+          return;
+        }
+        next();
+      })
+      .catch((err) => next(err));
+  };
+}
 
-    applyRateLimitHeaders(res, result);
+/**
+ * API-key rate limiter middleware built on the unified RateLimiter.
+ * Applies per-API-key limits (default: 100 req / 15 min).
+ */
+export function createApiKeyRateLimiterMiddleware(
+  options: Pick<RateLimiterOptions, 'now' | 'redis' | 'keyPrefix' | 'apiKeyPolicy'> = {},
+) {
+  const policy: RateLimitPolicy = options.apiKeyPolicy ?? { windowMs: WINDOW_15_MIN, max: 100 };
+  const limiter = new RateLimiter(options);
 
-    if (!result.allowed) {
-      sendRateLimited(res, result, {
-        error: 'Too many requests',
-        retryAfter: result.retryAfterSeconds,
-      });
+  return (req: AuthenticatedRateLimitRequest, res: Response, next: NextFunction): void => {
+    const apiKey = extractApiKey(req);
+    if (!apiKey) {
+      next();
       return;
     }
 
-    next();
+    limiter
+      .consume(`apikey:${apiKey}`, policy)
+      .then((result) => {
+        applyRateLimitHeaders(res, result);
+        if (!result.allowed) {
+          sendRateLimited(res, result, { error: 'Too many requests' });
+          return;
+        }
+        next();
+      })
+      .catch((err) => next(err));
   };
 }

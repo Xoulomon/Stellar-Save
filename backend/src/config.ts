@@ -15,8 +15,10 @@
  * See backend/docs/environment-configuration.md for the environment-variable matrix.
  */
 
+import { Injectable, InjectionToken, Provider } from '@nestjs/common';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { MS_PER_DAY, MS_PER_MINUTE } from './lib/time-units';
 
 dotenv.config();
 
@@ -100,12 +102,12 @@ const envSchema = z.object({
   BACKUP_DRILL_INTERVAL_MS: z
     .string()
     .regex(/^\d+$/)
-    .default(String(24 * 60 * 60 * 1000))
+    .default(String(MS_PER_DAY))
     .transform(Number),
   BACKUP_DRILL_MAX_DURATION_MS: z
     .string()
     .regex(/^\d+$/)
-    .default(String(5 * 60 * 1000))
+    .default(String(5 * MS_PER_MINUTE))
     .transform(Number),
 
   // ── AWS ───────────────────────────────────────────────────────────────────
@@ -186,6 +188,30 @@ const envSchema = z.object({
   // ── Soroban connection pool ────────────────────────────────────────────────
   SOROBAN_POOL_SIZE: z.string().regex(/^\d+$/).default('5').transform(Number),
   SOROBAN_POOL_TIMEOUT_MS: z.string().regex(/^\d+$/).default('5000').transform(Number),
+  SOROBAN_RPC_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('8000')
+    .transform(Number)
+    .refine((value) => value > 0),
+  SOROBAN_RPC_RETRY_ATTEMPTS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('3')
+    .transform(Number)
+    .refine((value) => value > 0),
+
+  // ── Request limits ────────────────────────────────────────────────────────
+  REQUEST_BODY_LIMIT: z
+    .string()
+    .regex(/^\d+(?:b|kb|mb|gb)?$/i)
+    .default('1mb'),
+  REQUEST_TIMEOUT_MS: z
+    .string()
+    .regex(/^\d+$/)
+    .default('30000')
+    .transform(Number)
+    .refine((value) => value > 0),
 
   // ── RPC circuit breakers (Soroban / Horizon) ──────────────────────────────
   RPC_BREAKER_TIMEOUT_MS: z.string().regex(/^\d+$/).default('8000').transform(Number),
@@ -307,6 +333,20 @@ try {
   env = validateConfig(process.env);
 } catch {
   process.exit(1);
+}
+
+/**
+ * Deep-freeze an object so the exported configuration cannot be mutated by
+ * consumers. Arrays are frozen as well.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
 }
 
 // ---------------------------------------------------------------------------
@@ -489,6 +529,13 @@ export function buildConfig(envData: z.infer<typeof envSchema>) {
     soroban: {
       poolSize: envData.SOROBAN_POOL_SIZE,
       poolTimeoutMs: envData.SOROBAN_POOL_TIMEOUT_MS,
+      timeoutMs: envData.SOROBAN_RPC_TIMEOUT_MS,
+      retryAttempts: envData.SOROBAN_RPC_RETRY_ATTEMPTS,
+    },
+
+    request: {
+      bodyLimit: envData.REQUEST_BODY_LIMIT,
+      timeoutMs: envData.REQUEST_TIMEOUT_MS,
     },
 
     rpcCircuitBreaker: {
@@ -553,20 +600,120 @@ export function buildConfig(envData: z.infer<typeof envSchema>) {
 
 export type Config = ReturnType<typeof buildConfig>;
 
-export const config: Config = buildConfig(env);
+/**
+ * Mutable secret store backing `config`. The public `config` object is frozen
+ * so consumers cannot accidentally mutate configuration; secrets that are
+ * refreshed at runtime (e.g. from AWS Secrets Manager) are written here and
+ * exposed through `getConfigSecret` / `updateConfigSecret`.
+ */
+const secretStore: { JWT_SECRET: string; ADMIN_SECRET: string } = {
+  JWT_SECRET: env.JWT_SECRET,
+  ADMIN_SECRET: env.ADMIN_SECRET,
+};
+
+const builtConfig = buildConfig(env);
+
+// Expose live secret getters on the config object so runtime secret rotation
+// is reflected without allowing arbitrary mutation of the frozen config.
+Object.defineProperty(builtConfig.auth, 'jwtSecret', {
+  enumerable: true,
+  configurable: false,
+  get: () => secretStore.JWT_SECRET,
+});
+Object.defineProperty(builtConfig.admin, 'secret', {
+  enumerable: true,
+  configurable: false,
+  get: () => secretStore.ADMIN_SECRET,
+});
+
+export const config: Config = deepFreeze(builtConfig);
 
 /**
- * Updates a sensitive secret in memory (e.g. when pulled from AWS Secrets Manager)
- * without directly mutating process.env.
+ * Injection token for the validated configuration object.
  *
- * Note: `DB_PASSWORD` is intentionally not supported here. It is only consumed
- * once at startup to construct `database.url`; mutating it afterwards would have
- * no effect on the already-built connection string.
+ * Prefer injecting `ConfigService` (or this token) over importing the
+ * module-level `config` singleton so that services can be unit-tested with a
+ * mocked configuration.
+ */
+export const CONFIG_TOKEN = Symbol('STELLAR_SAVE_CONFIG');
+
+/**
+ * Injectable wrapper around the validated configuration.
+ *
+ * Instances are created by the DI container (see `configProvider`), which keeps
+ * configuration out of module-level singletons and makes it trivial to inject a
+ * mock in tests.
+ */
+@Injectable()
+export class ConfigService {
+  constructor(private readonly config: Config) {}
+
+  /** Returns the full validated configuration object. */
+  get all(): Config {
+    return this.config;
+  }
+
+  /** Returns a top-level configuration group, e.g. `get('database')`. */
+  get<K extends keyof Config>(key: K): Config[K] {
+    return this.config[key];
+  }
+
+  /**
+   * Updates a sensitive secret in memory (e.g. when pulled from AWS Secrets
+   * Manager) without directly mutating process.env.
+   *
+   * Note: `DB_PASSWORD` is intentionally not supported here. It is only consumed
+   * once at startup to construct `database.url`; mutating it afterwards would
+   * have no effect on the already-built connection string.
+   */
+  updateSecret(key: 'JWT_SECRET' | 'ADMIN_SECRET', value: string): void {
+    if (key === 'JWT_SECRET') {
+      secretStore.JWT_SECRET = value;
+    } else if (key === 'ADMIN_SECRET') {
+      secretStore.ADMIN_SECRET = value;
+    }
+  }
+}
+
+/**
+ * Creates a `ConfigService` from a validated configuration object. Useful for
+ * tests and for building providers from a custom environment.
+ */
+export function createConfigService(configData: Config = config): ConfigService {
+  return new ConfigService(configData);
+}
+
+/**
+ * NestJS provider for `ConfigService`, backed by the validated startup config.
+ * Register this in `AppModule` (or any feature module) instead of importing the
+ * module-level `config` singleton.
+ */
+export const configProvider: Provider<ConfigService> = {
+  provide: ConfigService,
+  useFactory: (): ConfigService => new ConfigService(config),
+};
+
+/**
+ * NestJS provider for the raw configuration object under `CONFIG_TOKEN`.
+ */
+export const configTokenProvider: Provider<Config> = {
+  provide: CONFIG_TOKEN,
+  useFactory: (): Config => config,
+};
+
+/**
+ * Convenience array of all configuration providers.
+ */
+export const configProviders: Provider[] = [configProvider, configTokenProvider];
+
+/**
+ * Backwards-compatible shim. New code should inject `ConfigService` (or
+ * `CONFIG_TOKEN`) instead of calling this function directly.
  */
 export function updateConfigSecret(key: 'JWT_SECRET' | 'ADMIN_SECRET', value: string): void {
   if (key === 'JWT_SECRET') {
-    (config.auth as { jwtSecret: string }).jwtSecret = value;
+    secretStore.JWT_SECRET = value;
   } else if (key === 'ADMIN_SECRET') {
-    (config.admin as { secret: string }).secret = value;
+    secretStore.ADMIN_SECRET = value;
   }
 }

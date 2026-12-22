@@ -3,6 +3,9 @@ import { withRetry } from '@stellar-save/shared-utils';
 import { config } from '../config';
 import { logger } from '../logger';
 
+// All IPFS configuration (API URL, timeout, retry settings) is sourced from the
+// validated `config` module. No direct `process.env` reads belong in this file.
+
 export interface IpfsAddResult {
   cid: string;
   size: number;

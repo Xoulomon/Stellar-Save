@@ -12,6 +12,7 @@
 
 import { BaseCostProvider } from './cost-provider';
 import { logger } from './logger';
+import { config } from '../config';
 
 import type {
   ServiceCost,
@@ -45,12 +46,15 @@ export class MockCostProvider extends BaseCostProvider {
   constructor(overrides?: MockCostProviderConfig) {
     super();
     this.config = {
-      totalCost: overrides?.totalCost ?? 1000,
-      dailyTrendDays: overrides?.dailyTrendDays ?? 14,
-      recommendationCount: overrides?.recommendationCount ?? 5,
-      recommendationSavings: overrides?.recommendationSavings ?? 100,
-      costSpikeProbability: overrides?.costSpikeProbability ?? 0,
-      services: overrides?.services ?? ['EC2', 'RDS', 'S3', 'Lambda', 'DynamoDB'],
+      totalCost: overrides?.totalCost ?? config.mockCostProvider.totalCost,
+      dailyTrendDays: overrides?.dailyTrendDays ?? config.mockCostProvider.dailyTrendDays,
+      recommendationCount:
+        overrides?.recommendationCount ?? config.mockCostProvider.recommendationCount,
+      recommendationSavings:
+        overrides?.recommendationSavings ?? config.mockCostProvider.recommendationSavings,
+      costSpikeProbability:
+        overrides?.costSpikeProbability ?? config.mockCostProvider.costSpikeProbability,
+      services: overrides?.services ?? config.mockCostProvider.services,
     };
   }
 

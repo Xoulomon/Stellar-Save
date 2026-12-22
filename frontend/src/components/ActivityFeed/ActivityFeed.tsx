@@ -5,7 +5,7 @@
  * Supports infinite scroll for older events and filtering by activity type.
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
 
 import { useActivityFeed } from '../../hooks/useActivityFeed';
 import { formatXlm as formatXlmAmount } from '../../lib/formatters';
@@ -15,6 +15,7 @@ import { Skeleton } from '../Skeleton/Skeleton';
 import type { ActivityItem, ActivityFeedFilter } from '../../hooks/useActivityFeed';
 import type { AppEvent, EventType } from '../../types/events';
 import './ActivityFeed.css';
+import { formatAddress } from '@shared-utils/formatting';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -114,7 +115,7 @@ function formatXlm(stroops: bigint): string {
 
 function shortenAddress(address: string): string {
   if (!address || address.length < 10) return address;
-  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+  return formatAddress(address, { ellipsis: '…' });
 }
 
 // ─── Activity item renderer ───────────────────────────────────────────────────
@@ -167,7 +168,7 @@ function getItemConfig(event: AppEvent): ActivityItemConfig {
 
 // ─── Skeleton loader ──────────────────────────────────────────────────────────
 
-function ActivityItemSkeleton() {
+const ActivityItemSkeleton = memo(function ActivityItemSkeleton() {
   return (
     <div className="activity-item activity-item--skeleton" aria-hidden>
       <div className="activity-item__icon-wrap">
@@ -180,7 +181,7 @@ function ActivityItemSkeleton() {
       <Skeleton variant="text" width={48} height={12} />
     </div>
   );
-}
+});
 
 // ─── Single activity row ──────────────────────────────────────────────────────
 
@@ -188,7 +189,7 @@ interface ActivityRowProps {
   item: ActivityItem;
 }
 
-function ActivityRow({ item }: ActivityRowProps) {
+const ActivityRow = memo(function ActivityRow({ item }: ActivityRowProps) {
   const config = getItemConfig(item.event);
 
   return (
@@ -209,7 +210,7 @@ function ActivityRow({ item }: ActivityRowProps) {
       </time>
     </li>
   );
-}
+});
 
 // ─── Main component ───────────────────────────────────────────────────────────
 

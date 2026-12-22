@@ -2,14 +2,15 @@ import { randomBytes } from 'crypto';
 
 import { Router } from 'express';
 
+import { cacheService } from '../cacheMiddleware';
 import { config } from '../config';
 import { AppError } from '../lib/errors';
 import { parseOffsetParams, paginateArray } from '../lib/pagination';
 import { withApiVersion } from '../lib/response-envelope';
 import { logger } from '../logger';
-import { ValidationMiddleware } from '../middleware/validation';
+import { validateBody } from '../middleware/validation';
 import { groupInvitationSchema } from '../middleware/validation.schemas';
-import { notificationService } from '../notification_service';
+import { notificationService } from '../modules/notifications/notification_service';
 import { prisma } from '../prisma_client';
 import { readinessCheckCache } from '../redis';
 
@@ -70,6 +71,24 @@ export function createV2Router(services: V1Services): Router {
     );
   });
 
+  // Cache invalidation hook — uses the unified cache abstraction
+  router.post('/cache/invalidate', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const key = typeof req.body?.key === 'string' ? req.body.key : undefined;
+      if (key) {
+        await cacheService.invalidate(key);
+      } else {
+        await cacheService.clear();
+      }
+      res.json(withApiVersion({ invalidated: key ?? 'all' }, 'v2'));
+    } catch (err: unknown) {
+      logger.error('Failed to invalidate cache', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      next(new AppError('CACHE_INVALIDATION_FAILED', 'Failed to invalidate cache', 500));
+    }
+  });
+
   // Recommendations — v2 always uses collaborative filtering and returns richer metadata
   router.get('/recommendations/:userId', (req: Request, res: Response) => {
     const { userId } = req.params;
@@ -81,7 +100,7 @@ export function createV2Router(services: V1Services): Router {
   // POST /api/groups/:groupId/invite
   router.post(
     '/groups/:groupId/invite',
-    ValidationMiddleware.validateBody(groupInvitationSchema),
+    validateBody(groupInvitationSchema),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { groupId, email } = req.body;
@@ -160,11 +179,25 @@ export function createV2Router(services: V1Services): Router {
   );
 
   // Backup list — v2 now uses shared pagination utility with offset/limit
-  router.get('/backup', (req: Request, res: Response) => {
-    const pageParams = parseOffsetParams(req.query, { limit: 20 });
-    const allJobs = backupService.listJobs();
-    const result = paginateArray(allJobs, pageParams);
-    res.json(withApiVersion(result, 'v2'));
+  router.get('/backup', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pageParams = parseOffsetParams(req.query, { limit: 20 });
+      const cacheKey = `v2:backup:${pageParams.offset}:${pageParams.limit}`;
+      const cached = await cacheService.get<ReturnType<typeof paginateArray>>(cacheKey);
+      if (cached) {
+        res.json(withApiVersion(cached, 'v2'));
+        return;
+      }
+      const allJobs = backupService.listJobs();
+      const result = paginateArray(allJobs, pageParams);
+      await cacheService.set(cacheKey, result);
+      res.json(withApiVersion(result, 'v2'));
+    } catch (err: unknown) {
+      logger.error('Failed to list backups', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      next(new AppError('BACKUP_LIST_FAILED', 'Failed to list backups', 500));
+    }
   });
 
   // All other v2 routes are stubs — return 501 with migration hint

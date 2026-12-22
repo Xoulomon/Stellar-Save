@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 
+import { logger } from '../lib/logger';
+
 export function useLocalStorage<T>(key: string, initialValue: T) {
   const readValue = useCallback((): T => {
     if (typeof window === 'undefined') {
@@ -9,7 +11,7 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
       const item = window.localStorage.getItem(key);
       return item ? (JSON.parse(item) as T) : initialValue;
     } catch (error) {
-      console.warn(`Error reading localStorage key "${key}":`, error);
+      logger.warn(`Error reading localStorage key "${key}":`, error);
       return initialValue;
     }
   }, [initialValue, key]);
@@ -25,7 +27,7 @@ export function useLocalStorage<T>(key: string, initialValue: T) {
         window.dispatchEvent(new Event('local-storage'));
       }
     } catch (error) {
-      console.warn(`Error setting localStorage key "${key}":`, error);
+      logger.warn(`Error setting localStorage key "${key}":`, error);
     }
   };
 

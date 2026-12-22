@@ -1,7 +1,8 @@
 use crate::contribution::ContributionRecord;
-use crate::error::StellarSaveError;
+use crate::errors::ContractError as StellarSaveError;
 use crate::events::EventEmitter;
 use crate::group::{Group, GroupStatus};
+use crate::storage::PersistentWrite;
 use crate::storage::StorageKeyBuilder;
 use soroban_sdk::{contracttype, Address, Env};
 
@@ -111,7 +112,7 @@ pub fn request_refund(
         amount,
         refunded_at: now,
     };
-    env.storage().persistent().set(&refund_key, &record);
+    env.set_persistent(&refund_key, &record);
 
     // Emit RefundIssued event
     EventEmitter::emit_refund_issued(

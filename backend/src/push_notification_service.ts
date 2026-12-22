@@ -5,6 +5,10 @@ import jwt from 'jsonwebtoken';
 import { config } from './config';
 import { deviceTokenService } from './device_token_service';
 import { logger } from './logger';
+import type { NotificationProvider } from './notification_service';
+
+// All environment access is centralized in ./config (Issue #2227).
+// This module must never read process.env directly.
 
 /**
  * Unified push provider interface (Issue #1872).
@@ -54,7 +58,7 @@ export class FirebasePushProvider implements PushProvider {
     _data?: Record<string, string>
   ): Promise<string> {
     try {
-      // TODO: integrate Firebase Admin SDK when credentials are provisioned.
+      // TODO(#2306): integrate Firebase Admin SDK when credentials are provisioned.
       logger.info('Firebase notification prepared', {
         deviceToken: deviceToken.substring(0, 20) + '...',
         title,
@@ -198,7 +202,7 @@ export class OneSignalPushProvider implements PushProvider {
     _data?: Record<string, string>
   ): Promise<string> {
     try {
-      // TODO: integrate OneSignal SDK when credentials are provisioned. The
+      // TODO(#2306): integrate OneSignal SDK when credentials are provisioned. The
       // request payload (app_id, include_external_user_ids, headings,
       // contents, data, delivery_delay, priority) will be built here once
       // the real API call replaces the mock response below.
@@ -277,6 +281,46 @@ export interface PushNotificationServiceDeps {
     warn: (...a: unknown[]) => void;
     debug: (...a: unknown[]) => void;
   };
+}
+
+/**
+ * Adapter that exposes a PushProvider through the shared NotificationProvider
+ * abstraction (Issue #2234). Delegates every call to the wrapped provider so
+ * existing push behavior is preserved.
+ */
+export class PushNotificationProviderAdapter implements NotificationProvider {
+  readonly channel = 'push' as const;
+
+  constructor(
+    private readonly provider: PushProvider,
+    private readonly providerName: string = 'default'
+  ) {}
+
+  get name(): string {
+    return this.providerName;
+  }
+
+  async send(
+    recipient: string,
+    title: string,
+    body: string,
+    data?: Record<string, string>
+  ): Promise<string> {
+    return this.provider.send(recipient, title, body, data);
+  }
+
+  async sendBatch(
+    recipients: string[],
+    title: string,
+    body: string,
+    data?: Record<string, string>
+  ): Promise<string[]> {
+    return this.provider.sendBatch(recipients, title, body, data);
+  }
+
+  async invalidateToken(recipient: string): Promise<void> {
+    return this.provider.invalidateToken(recipient);
+  }
 }
 
 export class PushNotificationService {
@@ -362,6 +406,16 @@ export class PushNotificationService {
       throw new Error(`Push provider not configured: ${key}`);
     }
     return provider;
+  }
+
+  /**
+   * Returns a NotificationProvider adapter for the given (or default) push
+   * provider, allowing push to be used through the shared notification
+   * abstraction (Issue #2234).
+   */
+  getNotificationProvider(name?: string): NotificationProvider {
+    const key = name ?? this.defaultProvider;
+    return new PushNotificationProviderAdapter(this.getProvider(key), key);
   }
 
   async send(

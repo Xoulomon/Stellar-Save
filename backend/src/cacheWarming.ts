@@ -5,10 +5,10 @@
  * initial cache misses and improve user experience.
  */
 
+import { CacheService } from './cacheMiddleware';
 import { CACHE_TTL_SECONDS } from './lib/cache-config';
 import { CacheKeyBuilder } from './lib/cache-key-builder';
 import { logger } from './lib/logger';
-import { set } from './redis';
 
 const warmData = {
   '/api/retirements': [
@@ -23,7 +23,10 @@ let warmingInterval: ReturnType<typeof setInterval> | null = null;
 const warmAllEndpoints = async (): Promise<void> => {
   for (const [endpoint, data] of Object.entries(warmData)) {
     const cacheKey = CacheKeyBuilder.cacheWarming(endpoint);
-    await set(cacheKey, data, CACHE_TTL_SECONDS.CACHE_WARMING_DEFAULT);
+    await CacheService.set(cacheKey, data, {
+      ttlSeconds: CACHE_TTL_SECONDS.CACHE_WARMING_DEFAULT,
+      tags: ['cache-warming', endpoint],
+    });
     logger.info('Cache warmed endpoint', { endpoint });
   }
 };

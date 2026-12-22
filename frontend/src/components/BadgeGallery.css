@@ -189,3 +189,18 @@
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Token-based replacements for former inline styles (#2202) ───────────── */
+
+.badge-gallery__heading {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.badge-gallery__error {
+  color: var(--color-danger);
+  font-size: 0.85rem;
+  margin: 0;
+}

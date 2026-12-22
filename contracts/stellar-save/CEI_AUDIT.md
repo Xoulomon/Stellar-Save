@@ -162,3 +162,27 @@ reentrant call is rejected and exactly one record is written:
 | `contribute_records_before_calling_the_token` | Finding 3 - the guard is still held during `transfer_from` |
 | `a_disarmed_token_leaves_the_happy_path_intact` | The reordering did not change ordinary behaviour |
 | `emergency_withdraw_removes_profile_before_calling_the_token` | Finding 8 - reentrant emergency withdraw hits `NotMember` |
+
+## Test coverage (Issue #2252)
+
+`src/cei_tests.rs` is compiled under `#[cfg(test)]` (it is declared in
+`lib.rs`) and exercises a malicious SEP-41 token (`ReentrantToken`) that calls
+back into the savings contract from inside `transfer` / `transfer_from`.
+
+| Test | Asserts |
+|---|---|
+| `refund_writes_its_record_before_calling_the_token` | reentrant `request_refund` is rejected; exactly one `RefundRecord` |
+| `a_second_refund_is_rejected_after_the_first_settles` | second refund returns `AlreadyRefunded` |
+| `contribute_records_before_calling_the_token` | reentrant `contribute` is rejected while the guard is held; one record |
+| `emergency_withdraw_removes_profile_before_calling_the_token` | reentrant withdraw hits the `NotMember` guard |
+| `a_disarmed_token_leaves_the_happy_path_intact` | no behavior regression with an honest token |
+
+The ordering tests were mutation-checked: moving the `RefundRecord` write after
+`token.transfer` makes `refund_writes_its_record_before_calling_the_token` fail.
+
+Note: `request_refund`, `contribute` and `emergency_withdraw` are plain `impl`
+methods on `StellarSaveContract`, not `#[contractimpl]` entry points, so the
+generated client has no such methods today. The tests therefore re-enter inside
+the contract's own frame via `env.as_contract`, which is what an exported call
+would do. If these functions are exported later, the ordering guarantees
+documented here already hold for the external path.

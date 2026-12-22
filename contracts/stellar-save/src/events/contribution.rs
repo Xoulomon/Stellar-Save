@@ -1,3 +1,4 @@
+use super::topics;
 use soroban_sdk::{contracttype, Address, Env};
 
 pub const CONTRIBUTION_SCHEMA_VERSION: u32 = 1;
@@ -197,7 +198,7 @@ pub fn emit_contribution_made(
     contributed_at: u64,
 ) {
     env.events().publish(
-        ("contribution_made",),
+        (topics::CONTRIBUTION_MADE,),
         ContributionMade {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -211,7 +212,7 @@ pub fn emit_contribution_made(
 
     // Issue #754: emit structured receipt for indexer
     env.events().publish(
-        ("contribution_receipt",),
+        (topics::CONTRIBUTION_RECEIPT,),
         ContributionEvent {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -232,7 +233,7 @@ pub fn emit_contribution_missed(
     missed_at: u64,
 ) {
     env.events().publish(
-        ("contribution_missed",),
+        (topics::CONTRIBUTION_MISSED,),
         ContributionMissed {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -254,7 +255,7 @@ pub fn emit_grace_period_contribution(
     contributed_at: u64,
 ) {
     env.events().publish(
-        ("grace_period_contribution",),
+        (topics::GRACE_PERIOD_CONTRIBUTION,),
         GracePeriodContribution {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -275,7 +276,7 @@ pub fn emit_contribution_verified(
     verified_at: u64,
 ) {
     env.events().publish(
-        ("contribution_verified",),
+        (topics::CONTRIBUTION_VERIFIED,),
         ContributionVerified {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -295,7 +296,7 @@ pub fn emit_contribution_amount_proposed(
     proposed_at: u64,
 ) {
     env.events().publish(
-        ("contribution_amount_proposed",),
+        (topics::CONTRIBUTION_AMOUNT_PROPOSED,),
         ContributionAmountProposed {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -316,7 +317,7 @@ pub fn emit_contribution_amount_changed(
     changed_at: u64,
 ) {
     env.events().publish(
-        ("contribution_amount_changed",),
+        (topics::CONTRIBUTION_AMOUNT_CHANGED,),
         ContributionAmountChanged {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -337,7 +338,7 @@ pub fn emit_auto_contribution_executed(
     executed_at: u64,
 ) {
     env.events().publish(
-        ("auto_contribution_executed",),
+        (topics::AUTO_CONTRIBUTION_EXECUTED,),
         AutoContributionExecuted {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -357,7 +358,7 @@ pub fn emit_auto_contribution_failed(
     failed_at: u64,
 ) {
     env.events().publish(
-        ("auto_contribution_failed",),
+        (topics::AUTO_CONTRIBUTION_FAILED,),
         AutoContributionFailed {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -370,7 +371,7 @@ pub fn emit_auto_contribution_failed(
 
 pub fn emit_fee_paid(env: &Env, creator: Address, treasury: Address, amount: i128, paid_at: u64) {
     env.events().publish(
-        ("fee_paid",),
+        (topics::FEE_PAID,),
         FeePaid {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             creator,
@@ -389,7 +390,7 @@ pub fn emit_penalty_applied(
     cycle_id: u32,
 ) {
     env.events().publish(
-        ("penalty_applied",),
+        (topics::PENALTY_APPLIED,),
         PenaltyApplied {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -403,7 +404,7 @@ pub fn emit_penalty_applied(
 
 pub fn emit_penalty_recovered(env: &Env, group_id: u64, member: Address, cycle_id: u32) {
     env.events().publish(
-        ("penalty_recovered",),
+        (topics::PENALTY_RECOVERED,),
         PenaltyRecovered {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -423,7 +424,7 @@ pub fn emit_refund_issued(
     refunded_at: u64,
 ) {
     env.events().publish(
-        ("refund_issued",),
+        (topics::REFUND_ISSUED,),
         RefundIssued {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -445,7 +446,7 @@ pub fn emit_cycle_advanced(
     advanced_at: u64,
 ) {
     env.events().publish(
-        ("cycle_advanced",),
+        (topics::CYCLE_ADVANCED,),
         CycleAdvanced {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -468,7 +469,7 @@ pub fn emit_cycle_deadline_extended(
     extended_at: u64,
 ) {
     env.events().publish(
-        ("cycle_deadline_extended",),
+        (topics::CYCLE_DEADLINE_EXTENDED,),
         CycleDeadlineExtended {
             schema_version: CONTRIBUTION_SCHEMA_VERSION,
             group_id,
@@ -494,7 +495,7 @@ pub fn emit_contribution_due(
     // can filter by topic "contribution_due" and extract group context from the
     // event body. This matches the pattern used by all other emitters.
     env.events().publish(
-        ("contribution_due",),
+        (topics::CONTRIBUTION_DUE,),
         (group_id, member, cycle, deadline, emitted_at),
     );
 }

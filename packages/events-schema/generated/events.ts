@@ -394,6 +394,14 @@ export interface DisputeResolvedEvent {
   resolvedAt: bigint;
 }
 
+export interface GroupActivatedEvent {
+  type: 'group_activated';
+  schemaVersion: number;
+  groupId: bigint;
+  timestamp: bigint;
+  memberCount: number;
+}
+
 export type ContractEvent =
   | GroupCreatedEvent
   | MemberJoinedEvent
@@ -435,7 +443,8 @@ export type ContractEvent =
   | ContractUpgradedEvent
   | ContributionReceiptEvent
   | DisputeRaisedEvent
-  | DisputeResolvedEvent;
+  | DisputeResolvedEvent
+  | GroupActivatedEvent;
 
 export type ContractEventTopic = ContractEvent['type'];
 
@@ -481,6 +490,7 @@ export const CONTRACT_EVENT_TOPICS: ContractEventTopic[] = [
   'contribution_receipt',
   'dispute_raised',
   'dispute_resolved',
+  'group_activated',
 ];
 
 /** The schema version embedded in every on-chain event payload. */

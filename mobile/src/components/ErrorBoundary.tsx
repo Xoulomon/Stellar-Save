@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+
 import { captureMobileException } from '../lib/sentry';
 
 interface Props {
@@ -33,7 +34,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
     return (
       <View style={styles.container}>
         <Text style={styles.title}>Something went wrong</Text>
-        <Text style={styles.body}>The app hit an unexpected error. Try again to reload the screen.</Text>
+        <Text style={styles.body}>
+          The app hit an unexpected error. Try again to reload the screen.
+        </Text>
         <Pressable style={styles.button} onPress={this.handleRetry}>
           <Text style={styles.buttonText}>Try again</Text>
         </Pressable>

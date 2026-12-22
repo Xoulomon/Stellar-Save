@@ -69,5 +69,17 @@
     "topContributors": "⭐ Àwọn tó ṣe àfikún jù",
     "noData": "Kò sí dátà kankan",
     "updated": "A ṣe àtúnṣe ní {{time}}"
+  },
+  "notFound": {
+    "title": "A kò rí ojú-ìwé náà",
+    "description": "Ẹ̀ṣín! Ojú-ìwé tí ò ń wá kò sí tàbí a ti gbé e lọ.",
+    "goHome": "Padà sí ilé",
+    "learnAbout": "Mọ̀ nípa wa"
+  },
+  "errorPage": {
+    "title": "ÀÌṢEDÉÉDÉ... Nǹkan kan ṣẹlẹ̀",
+    "description": "Àṣìṣe àìròtẹ́lẹ̀ ṣẹlẹ̀. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí i lẹ́yìn.",
+    "goHome": "Lọ sí ilé",
+    "retry": "Tún gbìyànjú"
   }
 }

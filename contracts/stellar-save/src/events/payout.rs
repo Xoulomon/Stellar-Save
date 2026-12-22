@@ -1,3 +1,4 @@
+use super::topics;
 use soroban_sdk::{contracttype, Address, Env};
 
 pub const PAYOUT_SCHEMA_VERSION: u32 = 1;
@@ -25,7 +26,7 @@ pub fn emit_payout_executed(
     executed_at: u64,
 ) {
     env.events().publish(
-        ("payout_executed",),
+        (topics::PAYOUT_EXECUTED,),
         PayoutExecuted {
             schema_version: PAYOUT_SCHEMA_VERSION,
             group_id,

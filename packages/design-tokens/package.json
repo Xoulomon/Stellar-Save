@@ -19,9 +19,10 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src"
   },
   "devDependencies": {
-    "vitest": "^1.6.0"
+    "vitest": "^3.2.6"
   }
 }
