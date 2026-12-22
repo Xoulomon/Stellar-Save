@@ -11,7 +11,7 @@
   grid-template-columns: 1fr;
 }
 
-@media (min-width: 600px) {
+@media (min-width: 640px) {
   .browse-groups-controls {
     flex-direction: row;
     flex-wrap: wrap;
@@ -75,7 +75,7 @@
   padding: 3rem 1rem;
 }
 
-@media (min-width: 600px) {
+@media (min-width: 640px) {
   .browse-groups-controls-right {
     flex-direction: row;
     align-items: flex-end;

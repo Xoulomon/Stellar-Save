@@ -42,7 +42,7 @@ describe('@repo/design-tokens', () => {
         expect(pxValues[i]).toBeGreaterThan(pxValues[i - 1]);
       }
 
-      const bpValues = [breakpoints.sm, breakpoints.md, breakpoints.lg, breakpoints.xl];
+      const bpValues = [breakpoints.xs, breakpoints.sm, breakpoints.md, breakpoints.lg, breakpoints.xl, breakpoints['2xl']];
       for (let i = 1; i < bpValues.length; i++) {
         expect(bpValues[i]).toBeGreaterThan(bpValues[i - 1]);
       }
@@ -57,7 +57,9 @@ describe('@repo/design-tokens', () => {
       expect(resolveToken('radius.full')).toBe(radius.full);
       expect(resolveToken('typography.fontWeightBold')).toBe(typography.fontWeightBold);
       expect(resolveToken('typography.lineHeight')).toBe(typography.lineHeight);
+      expect(resolveToken('breakpoint.xs')).toBe(breakpoints.xs);
       expect(resolveToken('breakpoint.lg')).toBe(breakpoints.lg);
+      expect(resolveToken('breakpoint.2xl')).toBe(breakpoints['2xl']);
     });
 
     it('throws on empty or non-string paths', () => {
@@ -100,7 +102,9 @@ describe('@repo/design-tokens', () => {
       expect(vars['--radius-full']).toBe(radius.full);
       expect(vars['--typography-fontWeightBold']).toBe(String(typography.fontWeightBold));
       expect(vars['--typography-lineHeight']).toBe(String(typography.lineHeight));
+      expect(vars['--breakpoint-xs']).toBe(String(breakpoints.xs));
       expect(vars['--breakpoint-xl']).toBe(String(breakpoints.xl));
+      expect(vars['--breakpoint-2xl']).toBe(String(breakpoints['2xl']));
 
       const expectedCount =
         Object.keys(colors).length +

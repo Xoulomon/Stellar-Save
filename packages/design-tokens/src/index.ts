@@ -45,10 +45,12 @@ export type TypographyTokens = {
 };
 
 export type BreakpointTokens = {
+  xs: number;
   sm: number;
   md: number;
   lg: number;
   xl: number;
+  '2xl': number;
 };
 
 export type DesignTokens = {
@@ -99,10 +101,12 @@ export const typography: TypographyTokens = {
 };
 
 export const breakpoints: BreakpointTokens = {
+  xs: 480,
   sm: 640,
   md: 768,
   lg: 1024,
   xl: 1280,
+  '2xl': 1536,
 };
 
 export const tokens: DesignTokens = {
