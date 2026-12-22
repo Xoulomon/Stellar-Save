@@ -351,7 +351,7 @@ impl Group {
     ///
     /// All other arguments are identical to [`Group::new`].
     pub fn new_with_penalty(
-        env: &Env,
+        _env: &Env,
         id: u64,
         creator: Address,
         contribution_amount: i128,

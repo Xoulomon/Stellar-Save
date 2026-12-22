@@ -26,7 +26,45 @@ These functions validate that `caller == ContractConfig.admin`.
 | `update_contribution_limits` | `src/lib.rs` | `admin.require_auth()` + `config.admin == admin` | ✅ | Updates global min/max contribution |
 | `add_allowed_token` | `src/lib.rs` | `admin.require_auth()` + `config.admin == admin` | ✅ | Adds token to allowlist |
 | `remove_allowed_token` | `src/lib.rs` | `admin.require_auth()` + `config.admin == admin` | ✅ | Removes token from allowlist |
+| `pause_contract` | `src/contract.rs` | `auth::require_admin` | ✅ | Contract-wide emergency stop (issue #2257) |
+| `unpause_contract` | `src/contract.rs` | `auth::require_admin` | ✅ | Lifts the contract-wide pause |
+| `upgrade_contract` | `src/contract.rs` | `auth::require_admin` + upgrade version guard | ✅ | Admin-gated Wasm replacement (issue #2255) |
 | `require_admin` | `src/migration.rs` | `caller.require_auth()` + `config.admin == *caller` | ✅ | Internal guard used by migration steps |
+
+---
+
+## Contract-Wide Emergency Pause (issue #2257)
+
+The admin can halt every state-changing operation with a single switch:
+
+- `pause_contract(admin)` — sets the contract-wide pause flag.
+- `unpause_contract(admin)` — clears it.
+- `is_contract_paused()` — read-only query (never blocked by the pause).
+
+While the flag is set, every mutating entry-point returns
+`StellarSaveError::ContractPaused` (error code `9005`) **before** performing any
+other validation or storage write. Read-only queries keep working, so clients
+can still inspect state during an incident.
+
+**Always allowed while paused** (so an incident can be resolved):
+
+- `pause_contract` / `unpause_contract`
+- `upgrade_contract` and `migrate_storage` (admin recovery path)
+- All read-only `get_*` / `is_*` queries
+
+**Blocked while paused**: `create_group`, `update_group`,
+`update_group_metadata`, `vote_dissolve`, `set_contribution_proof_required`,
+`verify_contribution_proof`, `propose_contribution_change`,
+`vote_contribution_change`, `apply_penalty`, `recover_penalty`,
+`set_penalty_config`, and every other mutating routine.
+
+The pause guard (`crate::pause::require_not_paused`) is invoked as the first
+statement of each mutating entry-point. The behaviour is idempotent: pausing an
+already-paused contract, or unpausing a running one, succeeds without error and
+without emitting a second event.
+
+This is **separate** from group-level pause (`pause_group` / `resume_group` /
+`unpause_group`), which is creator-controlled and affects a single group.
 
 ---
 

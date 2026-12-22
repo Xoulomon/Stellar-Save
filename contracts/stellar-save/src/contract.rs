@@ -369,20 +369,32 @@ impl StellarSaveContract {
         migration::execute_upgrade(&env, caller, new_wasm, new_version)
     }
 
-    /// Pauses the whole contract. Admin only.
+    /// Pauses the whole contract (contract-wide emergency stop). Admin only.
     ///
-    /// While paused, contributions and payouts return `ContractPaused`. Group-level
-    /// pause (`pause_group`) is separate and unchanged.
+    /// While paused, **every mutating entry-point** short-circuits with
+    /// `StellarSaveError::ContractPaused` before doing any other validation or
+    /// storage write. Read-only queries keep working. The admin recovery path
+    /// (`unpause_contract`, `upgrade_contract`, `migrate_storage`) remains
+    /// available so an incident can be resolved. Calling `pause_contract` while
+    /// already paused is a no-op.
+    ///
+    /// Group-level pause (`pause_group`) is a separate, creator-controlled
+    /// mechanism that affects only a single group.
     pub fn pause_contract(env: Env, admin: Address) -> Result<(), StellarSaveError> {
         crate::pause::set_contract_paused(&env, &admin, true)
     }
 
     /// Lifts the contract-wide pause. Admin only.
+    ///
+    /// Restores all mutating entry-points to normal operation. Calling this
+    /// while the contract is already running is a no-op.
     pub fn unpause_contract(env: Env, admin: Address) -> Result<(), StellarSaveError> {
         crate::pause::set_contract_paused(&env, &admin, false)
     }
 
     /// Returns true while the contract-wide pause is set.
+    ///
+    /// This is a read-only query and is never blocked by the pause itself.
     pub fn is_contract_paused(env: Env) -> bool {
         crate::pause::is_contract_paused(&env)
     }
@@ -443,6 +455,8 @@ impl StellarSaveContract {
         grace_period_seconds: u64,
         payout_order: crate::payout::PayoutOrder,
     ) -> Result<u64, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Authorization: Only the creator can initiate this transaction
         creator.require_auth();
 
@@ -475,10 +489,9 @@ impl StellarSaveContract {
                 &config,
             )?;
         } else {
-            crate::validation::validate_group_params(
+            crate::validation::validate_group_params_absolute(
                 rounded_amount,
                 cycle_duration,
-                crate::constants::MIN_MEMBERS_FLOOR,
                 max_members,
                 grace_period_seconds,
             )?;
@@ -581,6 +594,8 @@ impl StellarSaveContract {
         new_duration: u64,
         new_max_members: u32,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Load existing group data
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
@@ -753,6 +768,8 @@ impl StellarSaveContract {
         description: String,
         image_url: String,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Verify caller is authorized
         caller.require_auth();
 
@@ -1046,6 +1063,7 @@ impl StellarSaveContract {
     /// - `AlreadyVotedDissolve` - Caller has already voted
     /// - `GroupAlreadyDissolved` - Group is already in a terminal state
     pub fn vote_dissolve(env: Env, group_id: u64, caller: Address) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         governance::vote_dissolve(env, group_id, caller)
     }
 }
@@ -1455,6 +1473,8 @@ impl StellarSaveContract {
         caller: Address,
         mode: AssignmentMode,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         caller.require_auth();
 
         let group_key = StorageKeyBuilder::group_data(group_id);
@@ -1508,6 +1528,9 @@ impl StellarSaveContract {
                 if positions.len() != members.len() {
                     return Err(StellarSaveError::InvalidState);
                 }
+                // Reject duplicate payout positions (issue #2256): every member
+                // must map to a distinct slot.
+                crate::validation::validate_unique_positions(&positions)?;
                 positions
             }
         };
@@ -1572,6 +1595,8 @@ impl StellarSaveContract {
         group_id: u64,
         seed: u64,
     ) -> Result<Vec<u32>, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         env.storage()
             .persistent()
@@ -1693,6 +1718,8 @@ impl StellarSaveContract {
     /// - Emits `CycleAdvanced` event with old/new cycle numbers and execution status
     /// - Completes group if all cycles are finished
     pub fn tick(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Load group from storage
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
@@ -1797,6 +1824,8 @@ impl StellarSaveContract {
         bidder: Address,
         bid_amount: i128,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         bidder.require_auth();
 
         if bid_amount < 0 {
@@ -1957,6 +1986,8 @@ impl StellarSaveContract {
         caller: Address,
         reason: soroban_sdk::String,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // Authenticate caller and verify active membership in one call.
         // `require_member` calls `caller.require_auth()` internally.
         auth::require_member(&env, group_id, &caller)?;
@@ -2044,6 +2075,8 @@ impl StellarSaveContract {
         caller: Address,
         resolution: soroban_sdk::String,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         caller.require_auth();
 
         let group_key = StorageKeyBuilder::group_data(group_id);
@@ -2116,6 +2149,8 @@ impl StellarSaveContract {
     /// - `Unauthorized` - Caller is not the group creator
     /// - `InvalidState` - Group is already in terminal state
     pub fn cancel_group(env: Env, group_id: u64, caller: Address) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
             .storage()
@@ -2159,6 +2194,8 @@ impl StellarSaveContract {
         group_id: u64,
         enabled: bool,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
             .storage()
@@ -2195,6 +2232,8 @@ impl StellarSaveContract {
         group_id: u64,
         invitee: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
             .storage()
@@ -2255,6 +2294,8 @@ impl StellarSaveContract {
         group_id: u64,
         invitee: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
             .storage()
@@ -2327,6 +2368,8 @@ impl StellarSaveContract {
         group_id_1: u64,
         group_id_2: u64,
     ) -> Result<u64, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Load both groups
         let group1: Group = env
             .storage()
@@ -2701,6 +2744,8 @@ impl StellarSaveContract {
     /// Deletes a group from storage.
     /// Only allowed if the caller is the creator and no members have joined yet.
     pub fn delete_group(env: Env, group_id: u64) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Task: Load group and Verify caller is creator
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
@@ -2834,6 +2879,8 @@ impl StellarSaveContract {
     /// * `Err(StellarSaveError::GroupNotArchivable)` if the group is not in a terminal state
     /// * `Err(StellarSaveError::InvalidState)` if the group is already archived
     pub fn archive_group(env: Env, caller: Address, group_id: u64) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // 1. Load the group
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
@@ -2990,6 +3037,7 @@ impl StellarSaveContract {
         stars: u32,
         comment: String,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         rating::rate_group(&env, caller, group_id, stars, comment)
     }
 
@@ -3051,6 +3099,7 @@ impl StellarSaveContract {
         cycle: u32,
         caller: Address,
     ) -> Result<RefundRecord, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         refund::request_refund(&env, group_id, cycle, caller)
     }
 
@@ -3687,6 +3736,8 @@ impl StellarSaveContract {
         member: Address,
         referrer: Option<Address>,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // Verify caller authorization
         member.require_auth();
 
@@ -3798,6 +3849,8 @@ impl StellarSaveContract {
     /// Only the group creator can call this function.
     /// The creator cannot remove themselves.
     pub fn remove_member(env: Env, group_id: u64, member: Address) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group: Group = env
             .storage()
@@ -3910,6 +3963,8 @@ impl StellarSaveContract {
         group_id: u64,
         member: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         member.require_auth();
 
         let group_key = StorageKeyBuilder::group_data(group_id);
@@ -4018,6 +4073,8 @@ impl StellarSaveContract {
         member: Address,
         group_id: u64,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         member.require_auth();
 
         // Load group
@@ -4279,6 +4336,8 @@ impl StellarSaveContract {
         group_id: u64,
         creator: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // Require authorization from the caller
         creator.require_auth();
 
@@ -4659,6 +4718,8 @@ impl StellarSaveContract {
         group_id: u64,
         member: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         member.require_auth();
 
         // Load group — verify it exists and is Active
@@ -4715,6 +4776,8 @@ impl StellarSaveContract {
         group_id: u64,
         member: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         member.require_auth();
 
         // Verify group exists
@@ -4809,6 +4872,8 @@ impl StellarSaveContract {
     /// * `Err(StellarSaveError::GroupNotFound)` - Group doesn't exist
     /// * `Err(StellarSaveError::InvalidState)` - Group is not Active
     pub fn execute_auto_contributions(env: Env, group_id: u64) -> Result<u32, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         // ── 1. Load group — single SLOAD, reused for all checks ───────────────
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group: Group = env
@@ -4982,6 +5047,8 @@ impl StellarSaveContract {
         group_id: u64,
         required: bool,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
             .storage()
@@ -5013,6 +5080,8 @@ impl StellarSaveContract {
         cycle: u32,
         proof: Bytes,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
             .storage()
@@ -5040,6 +5109,7 @@ impl StellarSaveContract {
         #[cfg(not(feature = "zk"))]
         {
             let _ = proof; // suppress unused-variable warning
+            let _ = cycle; // only consumed by the `zk` build
             return Err(StellarSaveError::InvalidState);
         }
 
@@ -5149,6 +5219,8 @@ impl StellarSaveContract {
         group_id: u64,
         allowed: bool,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let mut group = env
             .storage()
@@ -5174,6 +5246,7 @@ impl StellarSaveContract {
         group_id: u64,
         new_amount: i128,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         governance::propose_contribution_change(env, group_id, new_amount)
     }
 
@@ -5184,6 +5257,7 @@ impl StellarSaveContract {
         group_id: u64,
         member: Address,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         governance::vote_contribution_change(env, group_id, member)
     }
 
@@ -5340,6 +5414,7 @@ impl StellarSaveContract {
         member: Address,
         cycle_id: u32,
     ) -> Result<i128, StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         penalty::apply_penalty(&env, group_id, member, cycle_id)
     }
 
@@ -5363,6 +5438,7 @@ impl StellarSaveContract {
         cycle_id: u32,
         amount_paid: i128,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
         member.require_auth();
         penalty::recover_penalty(&env, group_id, member, cycle_id, amount_paid)
     }
@@ -5419,6 +5495,8 @@ impl StellarSaveContract {
         caller: Address,
         config: penalty::PenaltyConfig,
     ) -> Result<(), StellarSaveError> {
+        crate::pause::require_not_paused(&env)?;
+
         let group_key = StorageKeyBuilder::group_data(group_id);
         let group = env
             .storage()
