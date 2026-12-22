@@ -32,10 +32,15 @@ allow = [
 exceptions = []
 
 [bans]
-# Warn (do not fail) on multiple versions of the same crate to keep the tree clean.
-multiple-versions = "warn"
+# Deny (fail) on multiple versions of the same crate to keep the dependency tree clean.
+# Previously "warn"; tightened to "deny" per issue #2300 to enforce a clean tree.
+multiple-versions = "deny"
 # No crates are outright banned; add `{ crate = "name" }` entries to deny a crate.
 deny = []
+# Skip duplicate-version checks for crates where multiple versions are unavoidable
+# (e.g. pinned by soroban-env-host until arkworks upgrades). Add a `{ crate = "name",
+# version = "=X.Y.Z" }` entry along with a reason comment.
+skip = []
 
 [advisories]
 # Point to the RustSec advisory database.
