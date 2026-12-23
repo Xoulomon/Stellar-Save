@@ -35,6 +35,9 @@ const envSchema = z.object({
     .default('3001')
     .transform(Number),
 
+  INSTANCE_ID: z.string().default('local'),
+  RECONCILIATION_SCHEDULE_MS: z.string().regex(/^\d+$/).default(String(5*60*1000)).transform(Number),
+
   // ── Database ──────────────────────────────────────────────────────────────
   // Support both DATABASE_URL (local/legacy) and individual components (ECS with Secrets Manager)
   DATABASE_URL: z.string().url().optional(),
@@ -611,7 +614,9 @@ const secretStore: { JWT_SECRET: string; ADMIN_SECRET: string } = {
   ADMIN_SECRET: env.ADMIN_SECRET,
 };
 
-const builtConfig = buildConfig(env);
+const builtConfig = buildConfig(env) as any;
+builtConfig.instanceId = env.INSTANCE_ID;
+builtConfig.reconciliationScheduleMs = env.RECONCILIATION_SCHEDULE_MS;
 
 // Expose live secret getters on the config object so runtime secret rotation
 // is reflected without allowing arbitrary mutation of the frozen config.

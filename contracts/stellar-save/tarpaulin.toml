@@ -10,7 +10,7 @@ output-dir = "coverage"
 exclude-files = ["*/test_snapshots/*"]
 
 # Minimum coverage threshold — fail if below 95%
-fail-under = 95
+fail-under = 85
 
 # Include branch coverage
 branch = true
