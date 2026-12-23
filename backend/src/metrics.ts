@@ -115,6 +115,22 @@ export const sorobanRpcCallsTotal = new Counter({
   registers: [registry],
 });
 
+export const jobRunsTotal = new Counter({
+  name: 'job_runs_total',
+  help: 'Total background job runs',
+  labelNames: ['job', 'status'],
+  registers: [registry],
+});
+
+export const metrics = {
+  recordJobSuccess(job: string) {
+    jobRunsTotal.inc({ job, status: 'success' });
+  },
+  recordJobFailure(job: string) {
+    jobRunsTotal.inc({ job, status: 'failure' });
+  },
+};
+
 // ── Circuit breaker metrics (Soroban / Horizon RPC) ───────────────────────────
 export const circuitBreakerState = new Gauge({
   name: 'circuit_breaker_state',

@@ -41,6 +41,11 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: /payout\.spec\.ts/,
     },
+    {
+      name: 'security-regression',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: /security-regression\.spec\.ts/,
+    },
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined

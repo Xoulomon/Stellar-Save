@@ -1,4 +1,8 @@
 import type { RetryOptions } from '@stellar-save/shared-utils';
+import { withRetry } from '@stellar-save/shared-utils';
+
+export { withRetry };
+export type { RetryOptions };
 
 /**
  * Named retry policy for Soroban RPC operations.
