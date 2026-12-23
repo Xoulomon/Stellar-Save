@@ -1,16 +1,16 @@
 /**
  * groupsMockData.ts
  *
- * Development-only mock fixture data for groups.
+ * Test fixture data for groups.
  *
  * ⚠️  This file MUST NOT be imported from production modules.
  * The ESLint rule `no-restricted-imports` (configured in eslint.config.js)
- * blocks any import from `src/mocks/` in non-test, non-mock source files.
+ * blocks any import from `src/test/` in non-test, non-mock source files.
  *
  * This module is included in the bundle only when VITE_USE_MOCKS=true.
  */
 
-import type { PublicGroup } from '../types/group';
+import type { PublicGroup } from '../../types/group';
 
 export const MOCK_GROUPS: PublicGroup[] = [
   {

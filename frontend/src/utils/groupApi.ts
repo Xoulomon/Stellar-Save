@@ -3,7 +3,7 @@
  * TODO(#2306): replace stubs with actual Soroban contract invocations.
  *
  * Mock data is loaded lazily only when VITE_USE_MOCKS=true.  In production
- * the mocks/ module is never imported and will be tree-shaken from the bundle.
+ * the fixture module is never imported and will be tree-shaken from the bundle.
  */
 
 import type { GroupDetail, PublicGroup, GroupFilters } from '../types/group';
@@ -87,7 +87,7 @@ export async function fetchGroups(filters?: Partial<GroupFilters>): Promise<Publ
 
   if (USE_MOCKS) {
     // Lazily import so the mock module is excluded from production bundles
-    const { MOCK_GROUPS } = await import('../mocks/groupsMockData');
+    const { MOCK_GROUPS } = await import('../test/fixtures/groupsMockData');
     await new Promise((r) => setTimeout(r, 600));
     return MOCK_GROUPS;
   }
@@ -98,7 +98,7 @@ export async function fetchGroups(filters?: Partial<GroupFilters>): Promise<Publ
 
 export async function fetchGroup(groupId: string): Promise<DetailedGroup | null> {
   if (USE_MOCKS) {
-    const { MOCK_GROUPS } = await import('../mocks/groupsMockData');
+    const { MOCK_GROUPS } = await import('../test/fixtures/groupsMockData');
     await new Promise((r) => setTimeout(r, 600));
 
     const group = MOCK_GROUPS.find((g) => g.id === groupId);
