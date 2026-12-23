@@ -50,3 +50,8 @@ dist/
 *.bak
 *.backup
 *.orig
+
+# Playwright E2E artifacts
+test-results/
+playwright-report/
+blob-report/

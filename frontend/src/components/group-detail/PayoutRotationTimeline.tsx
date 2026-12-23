@@ -8,13 +8,14 @@ import type { PayoutEntry } from '../../types/contribution';
  */
 export function PayoutRotationTimeline({ entries }: { entries: PayoutEntry[] }) {
   return (
-    <Stack spacing={1.5}>
+    <Stack spacing={1.5} data-testid="payout-rotation-timeline">
       {entries.map((entry) => {
         const isCompleted = entry.status === 'completed';
         const isNext = entry.status === 'next';
         return (
           <Box
             key={entry.position}
+            data-testid={isNext ? 'payout-next-recipient' : `payout-entry-${entry.position}`}
             sx={{
               display: 'flex',
               alignItems: 'center',

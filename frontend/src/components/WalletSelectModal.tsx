@@ -46,6 +46,7 @@ export function WalletSelectModal({ open, onClose }: WalletSelectModalProps) {
           {wallets.map((wallet) => (
             <ListItemButton
               key={wallet.id}
+              data-testid={`wallet-option-${wallet.id}`}
               onClick={() => handleSelect(wallet.id)}
               aria-label={`Connect with ${wallet.name}${wallet.installed ? '' : ' (not installed)'}`}
             >

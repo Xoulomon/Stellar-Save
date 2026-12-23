@@ -170,10 +170,11 @@ export function CreateGroupForm({
 
       {/* Step 1: Basic Information */}
       {step === 1 && (
-        <div className="form-step">
+        <div className="form-step" data-testid={`create-group-step-${step}`}>
           <h2>Basic Information</h2>
           <Input
             label="Group Name"
+            data-testid="group-name"
             value={formData.name}
             onChange={(e) => updateField('name', e.target.value)}
             error={errors['name']}
@@ -184,6 +185,7 @@ export function CreateGroupForm({
           />
           <Input
             label="Description"
+            data-testid="group-description"
             value={formData.description}
             onChange={(e) => updateField('description', e.target.value)}
             error={errors['description']}
@@ -194,6 +196,7 @@ export function CreateGroupForm({
           />
           <Input
             label="Image URL (Optional)"
+            data-testid="group-image-url"
             type="url"
             value={formData.imageUrl}
             onChange={(e) => updateField('imageUrl', e.target.value)}
@@ -206,10 +209,11 @@ export function CreateGroupForm({
 
       {/* Step 2: Financial Settings */}
       {step === 2 && (
-        <div className="form-step">
+        <div className="form-step" data-testid={`create-group-step-${step}`}>
           <h2>Financial Settings</h2>
           <Input
             label="Contribution Amount (XLM)"
+            data-testid="contribution-amount"
             type="number"
             value={formData.contributionAmount}
             onChange={(e) => updateField('contributionAmount', e.target.value)}
@@ -228,6 +232,7 @@ export function CreateGroupForm({
           >
             <select
               id="cycleDuration"
+              data-testid="cycle-duration"
               className={`cycle-select${errors['cycleDuration'] ? ' cycle-select--error' : ''}`}
               value={formData.cycleDuration}
               onChange={(e) => updateField('cycleDuration', e.target.value)}
@@ -253,10 +258,11 @@ export function CreateGroupForm({
 
       {/* Step 3: Group Settings */}
       {step === 3 && (
-        <div className="form-step">
+        <div className="form-step" data-testid={`create-group-step-${step}`}>
           <h2>Group Settings</h2>
           <Input
             label="Maximum Members"
+            data-testid="max-members"
             type="number"
             value={formData.maxMembers}
             onChange={(e) => updateField('maxMembers', e.target.value)}
@@ -268,6 +274,7 @@ export function CreateGroupForm({
           />
           <Input
             label="Minimum Members"
+            data-testid="min-members"
             type="number"
             value={formData.minMembers}
             onChange={(e) => updateField('minMembers', e.target.value)}
@@ -282,7 +289,7 @@ export function CreateGroupForm({
 
       {/* Step 4: Insurance Pool */}
       {step === 4 && (
-        <div className="form-step">
+        <div className="form-step" data-testid={`create-group-step-${step}`}>
           <h2>Insurance Pool</h2>
           <p className="form-step-description">
             An insurance pool protects members if someone misses a contribution. A small premium (%
@@ -296,6 +303,7 @@ export function CreateGroupForm({
             </label>
             <input
               id="insuranceEnabled"
+              data-testid="insurance-enabled"
               type="checkbox"
               className="insurance-toggle"
               checked={formData.insuranceEnabled}
@@ -311,6 +319,7 @@ export function CreateGroupForm({
           {formData.insuranceEnabled && (
             <Input
               label="Premium Rate (%)"
+            data-testid="insurance-premium-rate"
               type="number"
               value={formData.insurancePremiumRate}
               onChange={(e) => updateField('insurancePremiumRate', e.target.value)}
@@ -347,7 +356,7 @@ export function CreateGroupForm({
 
       {/* Step 5: Review */}
       {step === 5 && (
-        <div className="form-step">
+        <div className="form-step" data-testid={`create-group-step-${step}`}>
           <h2>Review &amp; Confirm</h2>
           <div className="review-section">
             <div className="review-item">
@@ -419,7 +428,7 @@ export function CreateGroupForm({
           </Button>
         )}
         {step > 1 && (
-          <Button variant="secondary" onClick={handleBack} disabled={isSubmitting}>
+          <Button variant="secondary" onClick={handleBack} disabled={isSubmitting} data-testid="create-group-back">
             Back
           </Button>
         )}
@@ -429,11 +438,11 @@ export function CreateGroupForm({
           </Button>
         )}
         {step < TOTAL_STEPS ? (
-          <Button onClick={handleNext} disabled={isSubmitting}>
+          <Button onClick={handleNext} disabled={isSubmitting} data-testid="create-group-next">
             Next
           </Button>
         ) : (
-          <Button onClick={handleSubmit} loading={isSubmitting}>
+          <Button onClick={handleSubmit} loading={isSubmitting} data-testid="create-group-submit">
             Create Group
           </Button>
         )}

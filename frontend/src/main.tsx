@@ -9,7 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 import { AppThemeProvider } from './context/ThemeContext';
 import { env } from './lib/env';
-import { GroupRepositoryProvider } from './lib/groupRepository/GroupRepositoryContext';
+import { GroupRepositoryProvider } from './lib/groupRepository';
 import { logger } from './lib/logger';
 import { queryClient } from './lib/queryClient';
 import { registerServiceWorker } from './notifications/serviceWorkerRegistration';

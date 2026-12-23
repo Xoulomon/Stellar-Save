@@ -58,8 +58,8 @@ export function ConfirmDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
-        <Button variant="primary" onClick={onConfirm}>Confirm &amp; Sign</Button>
+        <Button variant="secondary" onClick={onCancel} data-testid="contribution-cancel">Cancel</Button>
+        <Button variant="primary" onClick={onConfirm} data-testid="contribution-confirm">Confirm &amp; Sign</Button>
       </DialogActions>
     </Dialog>
   );

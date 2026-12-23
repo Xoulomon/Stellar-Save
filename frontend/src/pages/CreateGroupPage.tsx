@@ -61,7 +61,7 @@ const CreateGroupPage: React.FC = () => {
   const handleCancel = () => navigate('/dashboard');
 
   return (
-    <div className="create-group-page">
+    <div className="create-group-page" data-testid="create-group-page">
       <div className="page-header">
         <h1>Create New ROSCA Group</h1>
         <p className="page-subtitle">Set up a new Rotating Savings and Credit Association group</p>
@@ -76,13 +76,15 @@ const CreateGroupPage: React.FC = () => {
       {isSubmitting && <LoadingState message="Submitting transaction to Stellar…" />}
 
       {successMessage && (
-        <div role="status" aria-live="polite">
+        <div role="status" aria-live="polite" data-testid="group-created-success">
           {successMessage}
         </div>
       )}
 
       {txError && !isSubmitting && (
-        <ErrorState message={txError} onRetry={() => setTxError(null)} retryLabel="Dismiss" />
+        <div data-testid="group-create-error">
+          <ErrorState message={txError} onRetry={() => setTxError(null)} retryLabel="Dismiss" />
+        </div>
       )}
     </div>
   );

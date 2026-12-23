@@ -149,12 +149,23 @@ export function createPrismaService(
 export const prisma = new Proxy({} as PrismaClient, {
   get: (_target: PrismaClient, prop: string) => {
     const client = getDefaultPrismaClient();
-    if (typeof (client as unknown as Record<string, unknown>)[prop] === 'function') {
-      const isWrite = WRITE_OPERATIONS.some((m) => prop.endsWith(m));
-      const selected = client.getClient(isWrite);
-      return (selected as unknown as Record<string, unknown>)[prop];
+    const wrapperValue = (client as unknown as Record<string, unknown>)[prop];
+    if (typeof wrapperValue === 'function') {
+      return (wrapperValue as (...args: unknown[]) => unknown).bind(client);
     }
-    return (client as unknown as Record<string, unknown>)[prop];
+    if (wrapperValue !== undefined) {
+      return wrapperValue;
+    }
+    // Model delegates and $-prefixed client methods ($queryRaw,
+    // $executeRawUnsafe, $transaction, ...) live on the underlying Prisma
+    // client, not on the wrapper. Delegate to the primary client so the
+    // legacy shim stays transparent for existing callers (read-replica
+    // routing is handled by PrismaRepository below, not by this shim).
+    const selected = client.getClient(true);
+    const value = (selected as unknown as Record<string, unknown>)[prop];
+    return typeof value === 'function'
+      ? (value as (...args: unknown[]) => unknown).bind(selected)
+      : value;
   },
 }) as PrismaClient;
 

@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 
 import { AnalyticsAggregator } from '../../src/analytics_aggregator';
 import { AnalyticsService } from '../../src/analytics_service';
+import { describeDb } from '../helpers/describeDb';
 
 jest.mock('../../src/redis', () => ({
   get: jest.fn().mockResolvedValue(null),
@@ -9,7 +10,7 @@ jest.mock('../../src/redis', () => ({
   delPattern: jest.fn().mockResolvedValue(undefined),
 }));
 
-describe('AnalyticsService', () => {
+describeDb('AnalyticsService', () => {
   let prisma: PrismaClient;
   let analyticsService: AnalyticsService;
 
