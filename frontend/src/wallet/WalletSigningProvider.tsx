@@ -1,14 +1,24 @@
 /**
- * WalletSigningProvider — Issue #1462
+ * WalletSigningProvider — Issue #1462, #2210
  *
  * Responsible for transaction/message signing only:
  * - signTransaction(xdr, opts)
  * - signMessage(message, opts)
  *
+ * The transaction signing flow is modelled as a reducer-based state machine
+ * (see signingMachine.ts) with statuses idle / signing / pending / confirmed /
+ * failed. signTransaction drives idle → signing → pending (or → failed);
+ * consumers report on-chain confirmation via confirmTransaction(txHash)
+ * (pending → confirmed) and reset the flow with resetSigningStatus().
+ *
  * Depends on WalletConnectionProvider being present in the tree.
  */
-import React, { createContext, useCallback, ReactNode, useContext } from 'react';
+import React, { createContext, useCallback, useReducer, ReactNode, useContext } from 'react';
 import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit';
+
+import { createInitialSigningState, signingReducer } from './signingMachine';
+
+import type { SigningStatus } from './signingMachine';
 
 // ── Context shape ─────────────────────────────────────────────────────────────
 
@@ -30,20 +40,50 @@ export interface WalletSigningContextValue {
    * @throws Error if the current wallet does not support message signing.
    */
   signMessage: (message: string, opts?: { address?: string }) => Promise<string>;
+
+  /** Current state of the transaction signing flow. */
+  signingStatus: SigningStatus;
+
+  /** Human-readable error message when signingStatus === 'failed'. */
+  signingError: string | null;
+
+  /** Report that the signed transaction was confirmed on-chain (pending → confirmed). */
+  confirmTransaction: (txHash: string) => void;
+
+  /** Reset the signing flow back to idle (used after success or failure). */
+  resetSigningStatus: () => void;
 }
 
-export const WalletSigningContext = createContext<WalletSigningContextValue | undefined>(undefined);
+export const WalletSigningContext = createContext<WalletSigningContextValue | undefined>(
+  undefined
+);
 
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 export const WalletSigningProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [signingState, dispatchSigning] = useReducer(
+    signingReducer,
+    undefined,
+    createInitialSigningState
+  );
+
   const signTransaction = useCallback(
     async (
       xdr: string,
       opts?: { networkPassphrase?: string; address?: string }
     ): Promise<string> => {
-      const { signedTxXdr } = await StellarWalletsKit.signTransaction(xdr, opts);
-      return signedTxXdr;
+      dispatchSigning({ type: 'beginSigning' });
+      try {
+        const { signedTxXdr } = await StellarWalletsKit.signTransaction(xdr, opts);
+        dispatchSigning({ type: 'signed', signedTxXdr });
+        return signedTxXdr;
+      } catch (err) {
+        dispatchSigning({
+          type: 'failed',
+          error: err instanceof Error ? err : new Error(String(err)),
+        });
+        throw err;
+      }
     },
     []
   );
@@ -65,7 +105,22 @@ export const WalletSigningProvider: React.FC<{ children: ReactNode }> = ({ child
     []
   );
 
-  const value: WalletSigningContextValue = { signTransaction, signMessage };
+  const confirmTransaction = useCallback((txHash: string) => {
+    dispatchSigning({ type: 'confirmed', txHash });
+  }, []);
+
+  const resetSigningStatus = useCallback(() => {
+    dispatchSigning({ type: 'reset' });
+  }, []);
+
+  const value: WalletSigningContextValue = {
+    signTransaction,
+    signMessage,
+    signingStatus: signingState.status,
+    signingError: signingState.error,
+    confirmTransaction,
+    resetSigningStatus,
+  };
 
   return <WalletSigningContext.Provider value={value}>{children}</WalletSigningContext.Provider>;
 };

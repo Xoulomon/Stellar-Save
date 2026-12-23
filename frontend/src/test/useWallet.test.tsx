@@ -27,6 +27,10 @@ const mockConnection: WalletConnectionContextValue = {
 const mockSigning: WalletSigningContextValue = {
   signTransaction: async () => 'signed-xdr',
   signMessage: async () => 'signed-message',
+  signingStatus: 'idle',
+  signingError: null,
+  confirmTransaction: () => {},
+  resetSigningStatus: () => {},
 };
 
 function wrapper({ children }: { children: React.ReactNode }) {
