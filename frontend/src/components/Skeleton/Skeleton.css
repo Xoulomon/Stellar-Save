@@ -76,7 +76,7 @@
 }
 
 /* Responsive adjustments */
-@media (max-width: 600px) {
+@media (max-width: 640px) {
   .skeleton--avatar {
     width: var(--skeleton-width, 40px);
     height: var(--skeleton-height, 40px);
