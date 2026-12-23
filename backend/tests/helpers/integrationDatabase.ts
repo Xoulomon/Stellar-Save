@@ -1,3 +1,11 @@
+/**
+ * Database lifecycle for integration suites (Issue #2270).
+ *
+ * The container itself is managed by the Jest global setup
+ * (globalTestDatabase.ts, Testcontainers or TEST_DATABASE_URL); this module
+ * only owns schema + data state inside that database: applying Prisma
+ * migrations and truncating between suites.
+ */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 

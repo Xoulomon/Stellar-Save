@@ -220,6 +220,7 @@ export function WalletIntegration() {
             </Tooltip>
           )}
           <Button
+            data-testid="connect-wallet-button"
             onClick={() => setSelectionOpen(true)}
             loading={status === 'connecting'}
             disabled={status === 'connecting'}
@@ -237,7 +238,7 @@ export function WalletIntegration() {
   // ── Connected ──
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }} data-testid="wallet-connected">
         <StatusDot status="connected" />
         <Button variant="secondary" onClick={() => setPanelOpen(true)} aria-label="Wallet options">
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

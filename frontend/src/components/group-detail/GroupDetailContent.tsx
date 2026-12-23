@@ -88,7 +88,7 @@ export function GroupDetailContent() {
       footerText="Stellar Save - Built for transparent, on-chain savings"
     >
       <Stack spacing={3}>
-        {successMessage && <Alert severity="success">{successMessage}</Alert>}
+        {successMessage && <Alert severity="success" data-testid="contribution-feedback">{successMessage}</Alert>}
         {actionError && <Alert severity="error" onClose={() => setActionError(null)}>{actionError}</Alert>}
 
         {/* Group Overview */}
@@ -111,7 +111,7 @@ export function GroupDetailContent() {
                 <Typography variant="body2" fontWeight={600}>{formatProgress(progress)}</Typography>
               </Box>
               <LinearProgress variant="determinate" value={progress} sx={{ height: 8, borderRadius: 4 }} />
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" data-testid="pool-balance">
                 {group.currentAmount} / {group.targetAmount} XLM
               </Typography>
             </Box>
@@ -131,6 +131,7 @@ export function GroupDetailContent() {
                 <Button
                   onClick={() => { setSuccessMessage('Join request submitted!'); setTimeout(() => setSuccessMessage(null), 4000); }}
                   variant="primary"
+                  data-testid="join-group-button"
                 >
                   Join Group
                 </Button>

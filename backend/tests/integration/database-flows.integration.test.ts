@@ -1,6 +1,7 @@
 import { prisma } from '../../src/prisma_client';
 import { NotificationPreferenceRepository } from '../../src/modules/notifications/notification-preference.repository';
 import { AnalyticsService } from '../../src/analytics_service';
+import { describeDb } from '../helpers/describeDb';
 
 jest.mock('../../src/redis', () => ({
   delPattern: jest.fn().mockResolvedValue(undefined),
@@ -9,7 +10,7 @@ jest.mock('../../src/redis', () => ({
 const analytics = new AnalyticsService(prisma);
 const preferences = new NotificationPreferenceRepository(prisma);
 
-describe('PostgreSQL-backed application flows', () => {
+describeDb('PostgreSQL-backed application flows', () => {
   it('persists group creation events', async () => {
     const createdAt = new Date();
     const event = await prisma.contractEvent.create({
