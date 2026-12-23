@@ -1,17 +1,31 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Playwright E2E configuration.
+ * Playwright E2E configuration (root suites in tests/e2e).
  *
- * The `join-and-contribute` spec exercises the full member journey:
- * connect wallet -> join a group -> contribute to the pool. It is kept in its
- * own project so it can be run in isolation (`--project=join-and-contribute`)
- * while still sharing the base config with the rest of the suite.
+ * Project map — each flow lives in its own project so it can be run (and
+ * debugged) in isolation while sharing the base config:
+ *   chromium                  everything else
+ *   join-and-contribute       join-contribute.spec.ts (wallet → join → contribute)
+ *   payout                    payout.spec.ts (payout submit/validation)
+ *   onboarding-group-creation onboarding-group-creation.spec.ts (Issue #2272)
+ *   contribution-payout-cycle contribution-payout-cycle.spec.ts (Issue #2273)
  *
- * The `payout` spec exercises the payout journey: request a payout -> validate
- * the amount -> submit -> confirm the payout is recorded. It is likewise kept
- * in its own project so it can be run in isolation (`--project=payout`).
+ * The dev server is the frontend Vite app on :5173 with mock group data
+ * enabled (VITE_USE_MOCKS=true); the #2272/#2273 specs additionally run
+ * against a local sandbox (mock Freighter wallet + intercepted API/RPC —
+ * see tests/e2e/support/sandbox.ts), or against testnet when
+ * E2E_MODE=testnet and a funded wallet is provided via E2E_BASE_URL.
+ * Set E2E_BASE_URL to skip starting a local server entirely.
  */
+// Specs that have a dedicated project below (excluded from `chromium`).
+const PROJECT_SPECS = [
+  'join-contribute',
+  'payout',
+  'onboarding-group-creation',
+  'contribution-payout-cycle',
+] as const;
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -20,7 +34,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
@@ -29,12 +43,12 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
-      testIgnore: /(join-and-contribute|payout)\.spec\.ts/,
+      testIgnore: new RegExp(`(${PROJECT_SPECS.join('|')})\\.spec\\.ts`),
     },
     {
       name: 'join-and-contribute',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: /join-and-contribute\.spec\.ts/,
+      testMatch: /join-contribute\.spec\.ts/,
     },
     {
       name: 'payout',
@@ -42,17 +56,27 @@ export default defineConfig({
       testMatch: /payout\.spec\.ts/,
     },
     {
-      name: 'security-regression',
+      name: 'onboarding-group-creation',
       use: { ...devices['Desktop Chrome'] },
-      testMatch: /security-regression\.spec\.ts/,
+      testMatch: /onboarding-group-creation\.spec\.ts/,
+    },
+    {
+      name: 'contribution-payout-cycle',
+      use: { ...devices['Desktop Chrome'] },
+      // Multi-user serial journey with shared sandbox state.
+      testMatch: /contribution-payout-cycle\.spec\.ts/,
+      fullyParallel: false,
     },
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {
-        command: 'npm run dev',
-        url: 'http://localhost:3000',
+        command: 'npm --prefix frontend run dev',
+        url: 'http://localhost:5173',
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
+        env: {
+          VITE_USE_MOCKS: process.env.VITE_USE_MOCKS ?? 'true',
+        },
       },
 });

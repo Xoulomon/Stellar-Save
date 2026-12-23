@@ -191,7 +191,7 @@
 }
 
 /* Responsive */
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .create-group-form {
     padding: 1rem;
     max-width: 100%;

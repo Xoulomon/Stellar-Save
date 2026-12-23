@@ -103,7 +103,7 @@ export function ContributionFlow({
   const handleReset = () => dispatch({ type: 'reset', defaultAmount });
 
   return (
-    <Box>
+    <Box data-testid="contribution-flow">
       {!walletAddress && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           Connect your wallet to make a contribution.
@@ -156,7 +156,7 @@ export function ContributionFlow({
       )}
 
       {state.step === 'success' && (
-        <Stack spacing={2} alignItems="center" sx={{ py: 2 }}>
+        <Stack spacing={2} alignItems="center" sx={{ py: 2 }} data-testid="contribution-success">
           <Typography variant="h6" color="success.main">🎉 Contribution Successful!</Typography>
           <Typography variant="body2" color="text.secondary">
             {state.amount} XLM contributed to Cycle #{cycleId}

@@ -91,7 +91,7 @@ export function WalletStatusIndicator() {
 
   if (status === 'idle') {
     return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }} data-testid="wallet-status-disconnected">
         <WifiOffIcon sx={{ color: '#9ca3af', fontSize: 18 }} />
         <Typography variant="body2" color="text.secondary">
           Wallet disconnected
@@ -134,7 +134,7 @@ export function WalletStatusIndicator() {
   const strengthColor = getStrengthColor(strength);
 
   return (
-    <Stack spacing={1} sx={{ minWidth: 280 }}>
+    <Stack spacing={1} sx={{ minWidth: 280 }} data-testid="wallet-status-connected">
       {/* Status row */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <CheckCircleIcon sx={{ color: '#22c55e', fontSize: 18 }} />

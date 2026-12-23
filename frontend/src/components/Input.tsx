@@ -11,6 +11,7 @@ interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, '
   helperText?: string;
   required?: boolean;
   validate?: (value: string) => string | undefined;
+  'data-testid'?: string;
 }
 
 export function Input({
@@ -23,6 +24,7 @@ export function Input({
   onChange,
   className = '',
   id,
+  'data-testid': dataTestId,
   ...rest
 }: InputProps) {
   const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
@@ -54,6 +56,7 @@ export function Input({
         onChange={handleChange}
         aria-invalid={!!error}
         aria-describedby={error ? `${inputId}-error` : helperText ? `${inputId}-helper` : undefined}
+        data-testid={dataTestId}
         {...rest}
       />
     </FormField>

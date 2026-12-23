@@ -30,7 +30,7 @@ export function ContributionAmountForm({
   onSubmit,
 }: Props) {
   return (
-    <Box component="form" onSubmit={onSubmit} noValidate>
+    <Box component="form" onSubmit={onSubmit} noValidate data-testid="contribution-form">
       <Stack spacing={2}>
         <TextField
           label="Contribution Amount (XLM)"
@@ -64,7 +64,7 @@ export function ContributionAmountForm({
             ))}
           </Box>
         )}
-        <Button type="submit" variant="primary" disabled={isProcessing || !canContribute}>
+        <Button type="submit" variant="primary" disabled={isProcessing || !canContribute} data-testid="contribute-submit">
           {isProcessing ? (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <CircularProgress size={16} color="inherit" />

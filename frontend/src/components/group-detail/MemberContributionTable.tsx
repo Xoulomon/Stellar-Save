@@ -51,7 +51,12 @@ export function MemberContributionTable({ statuses, cycles }: {
               </TableCell>
               {cycles.map((c) => (
                 <TableCell key={c.cycleNumber} align="center">
-                  <ContributionStatusIcon status={s.cycleStatuses[c.cycleNumber] ?? 'pending'} />
+                  <span
+                    data-testid={`member-cycle-status-${s.memberId}-${c.cycleNumber}`}
+                    data-status={s.cycleStatuses[c.cycleNumber] ?? 'pending'}
+                  >
+                    <ContributionStatusIcon status={s.cycleStatuses[c.cycleNumber] ?? 'pending'} />
+                  </span>
                 </TableCell>
               ))}
               <TableCell align="right">

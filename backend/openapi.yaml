@@ -3483,6 +3483,7 @@ components:
 
     HealthResponse:
       type: object
+      required: [status, version]
       properties:
         status:
           type: string

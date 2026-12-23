@@ -9,6 +9,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   icon?: React.ReactNode;
   iconPosition?: 'left' | 'right';
+  'data-testid'?: string;
 }
 
 export function Button({
@@ -22,6 +23,7 @@ export function Button({
   className = '',
   'aria-label': ariaLabel,
   role = 'button',
+  'data-testid': dataTestId,
   ...rest
 }: ButtonProps) {
   const classes = ['btn', `btn-${variant}`, `btn-${size}`, loading ? 'btn-loading' : '', className]
@@ -37,6 +39,7 @@ export function Button({
       disabled={disabled || loading}
       aria-label={computedAriaLabel}
       role={role}
+      data-testid={dataTestId}
       {...rest}
     >
       {loading && <span className="btn-spinner" aria-hidden="true" />}

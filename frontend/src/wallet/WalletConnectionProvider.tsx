@@ -65,10 +65,16 @@ export const WalletConnectionContext = createContext<WalletConnectionContextValu
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 export const WalletConnectionProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [status, setStatus] = useState<WalletConnectionStatus>('idle');
-  const [activeAddress, setActiveAddress] = useState<string | null>(null);
+  const [savedSession] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const address = localStorage.getItem('swk_address');
+    const wallet = localStorage.getItem('swk_wallet');
+    return address && wallet ? { address, wallet } : null;
+  });
+  const [status, setStatus] = useState<WalletConnectionStatus>(savedSession ? 'connected' : 'idle');
+  const [activeAddress, setActiveAddress] = useState<string | null>(savedSession?.address ?? null);
   const [network, setNetwork] = useState<string | null>(null);
-  const [selectedWalletId, setSelectedWalletId] = useState<string>(FREIGHTER_ID);
+  const [selectedWalletId, setSelectedWalletId] = useState<string>(savedSession?.wallet ?? FREIGHTER_ID);
   const [error, setError] = useState<string | null>(null);
   const [wallets, setWallets] = useState<WalletDescriptor[]>([
     { id: FREIGHTER_ID, name: 'Freighter', installed: false },
@@ -83,16 +89,11 @@ export const WalletConnectionProvider: React.FC<{ children: ReactNode }> = ({ ch
 
   // Restore persisted session on mount
   useEffect(() => {
-    const savedAddress = localStorage.getItem('swk_address');
-    const savedWallet = localStorage.getItem('swk_wallet');
-    if (savedAddress && savedWallet) {
-      StellarWalletsKit.setWallet(savedWallet);
-      setSelectedWalletId(savedWallet);
-      setActiveAddress(savedAddress);
-      setStatus('connected');
+    if (savedSession) {
+      StellarWalletsKit.setWallet(savedSession.wallet);
     }
     void refreshWallets();
-  }, [refreshWallets]);
+  }, [refreshWallets, savedSession]);
 
   const connect = useCallback(async () => {
     setStatus('connecting');

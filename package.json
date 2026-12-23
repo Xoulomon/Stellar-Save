@@ -15,11 +15,14 @@
     "changelog": "conventional-changelog -p angular -i CHANGELOG.md -o CHANGELOG.md",
     "changelog:first": "conventional-changelog -p angular -i CHANGELOG.md -o CHANGELOG.md -r 0",
     "knip": "knip",
-    "prepare": "husky"
+    "prepare": "husky",
+    "test:e2e:onboarding": "playwright test --config=playwright.config.ts --project=onboarding-group-creation",
+    "test:e2e:cycle": "playwright test --config=playwright.config.ts --project=contribution-payout-cycle"
   },
   "devDependencies": {
     "@commitlint/cli": "19.8.0",
     "@commitlint/config-conventional": "19.8.0",
+    "@playwright/test": "^1.58.2",
     "conventional-changelog": "7.2.1",
     "conventional-changelog-angular": "8.3.1",
     "husky": "9.1.7",

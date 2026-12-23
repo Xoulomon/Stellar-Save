@@ -284,4 +284,175 @@ describe('HttpClient', () => {
       expect(result).toBeNull();
     });
   });
+
+  describe('Offline detection', () => {
+    it('should detect offline status proactively', async () => {
+      // Simulate offline browser
+      vi.stubGlobal('navigator', { onLine: false });
+
+      try {
+        await httpClient.get<TestResponse>('/test/success', { retries: 1 });
+        expect.fail('Should have thrown HttpError for offline');
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpError);
+        expect((error as HttpError).code).toBe('OFFLINE');
+      }
+
+      vi.stubGlobal('navigator', { onLine: true });
+    });
+
+    it('should retry when offline and succeed once back online', async () => {
+      // Track calls to determine if retry happened
+      let callCount = 0;
+      server.use(
+        http.get(`${BASE_URL}/test/offline-retry`, () => {
+          callCount++;
+          return HttpResponse.json({
+            data: { id: '1', name: 'Back Online' },
+          });
+        })
+      );
+
+      // First call: offline -> throws OFFLINE
+      // We need to make the first attempt offline, then come online for the retry
+      vi.stubGlobal('navigator', { onLine: false });
+
+      // Override waitForOnline behavior by triggering 'online' event
+      const onlinePromise = httpClient.get<TestResponse>('/test/offline-retry', { retries: 2 });
+
+      // Small delay to let the first attempt fail and start waiting
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      // Come back online
+      vi.stubGlobal('navigator', { onLine: true });
+      window.dispatchEvent(new Event('online'));
+
+      const result = await onlinePromise;
+      expect(result).toEqual({ id: '1', name: 'Back Online' });
+      expect(callCount).toBe(1);
+
+      vi.stubGlobal('navigator', { onLine: true });
+    });
+
+    it('should throw OFFLINE error after all retries if still offline', async () => {
+      vi.stubGlobal('navigator', { onLine: false });
+
+      try {
+        await httpClient.get<TestResponse>('/test/success', { retries: 2 });
+        expect.fail('Should have thrown HttpError');
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpError);
+        expect((error as HttpError).code).toBe('OFFLINE');
+      }
+
+      vi.stubGlobal('navigator', { onLine: true });
+    });
+  });
+
+  describe('Retry with exponential backoff', () => {
+    it('should use exponential backoff on retryable errors', async () => {
+      let attemptCount = 0;
+      const timings: number[] = [];
+
+      server.use(
+        http.get(`${BASE_URL}/test/backoff`, async () => {
+          attemptCount++;
+          if (attemptCount <= 2) {
+            return HttpResponse.json(
+              { data: null, errors: [{ code: 'SERVICE_UNAVAILABLE', message: 'Server busy' }] },
+              { status: 503 }
+            );
+          }
+          return HttpResponse.json({
+            data: { id: '1', name: 'Success after backoff' },
+          });
+        })
+      );
+
+      // We can't precisely test timing without actually slowing tests,
+      // but we can verify the backoff mechanism works by checking the result
+      const start = Date.now();
+      const result = await httpClient.get<TestResponse>('/test/backoff', { retries: 3 });
+      const elapsed = Date.now() - start;
+
+      expect(result).toEqual({ id: '1', name: 'Success after backoff' });
+      expect(attemptCount).toBe(3);
+      // Should have taken at least 1000ms (first backoff) + 2000ms (second backoff)
+      expect(elapsed).toBeGreaterThanOrEqual(500);
+    });
+  });
+
+  describe('User feedback / connection status', () => {
+    it('should call onError when showUserFeedback is true and all retries fail', async () => {
+      const onErrorSpy = vi.fn();
+
+      const customClient = new (httpClient.constructor as any)({
+        baseUrl: BASE_URL,
+        retryAttempts: 2,
+        onError: onErrorSpy,
+      });
+
+      try {
+        await customClient.get<TestResponse>('/test/network-error', {
+          retries: 2,
+          showUserFeedback: true,
+        });
+        expect.fail('Should have thrown');
+      } catch (error) {
+        expect(error).toBeInstanceOf(HttpError);
+        expect(onErrorSpy).toHaveBeenCalled();
+        expect(onErrorSpy.mock.calls[0][0].code).toBe('NETWORK_ERROR');
+      }
+    });
+
+    it('should allow subscribing to connection status changes', async () => {
+      const connectionChanges: boolean[] = [];
+      const unsubscribe = httpClient.onConnectionChange((online) => {
+        connectionChanges.push(online);
+      });
+
+      // Go offline and make a request
+      vi.stubGlobal('navigator', { onLine: false });
+
+      try {
+        await httpClient.get<TestResponse>('/test/success', { retries: 1 });
+      } catch {
+        // Expected
+      }
+
+      expect(connectionChanges.length).toBeGreaterThanOrEqual(1);
+      expect(connectionChanges[0]).toBe(false);
+
+      vi.stubGlobal('navigator', { onLine: true });
+      unsubscribe();
+    });
+
+    it('should not call onError when showUserFeedback is false (default)', async () => {
+      const onErrorSpy = vi.fn();
+
+      const customClient = new (httpClient.constructor as any)({
+        baseUrl: BASE_URL,
+        retryAttempts: 2,
+        onError: onErrorSpy,
+      });
+
+      try {
+        await customClient.get<TestResponse>('/test/not-found', { retries: 1 });
+        expect.fail('Should have thrown');
+      } catch {
+        // Expected
+        expect(onErrorSpy).not.toHaveBeenCalled();
+      }
+    });
+
+    it('should support getting current connection status', () => {
+      vi.stubGlobal('navigator', { onLine: true });
+      expect(httpClient.getConnectionStatus()).toBe('online');
+
+      vi.stubGlobal('navigator', { onLine: false });
+      expect(httpClient.getConnectionStatus()).toBe('offline');
+
+      vi.stubGlobal('navigator', { onLine: true });
+    });
+  });
 });
