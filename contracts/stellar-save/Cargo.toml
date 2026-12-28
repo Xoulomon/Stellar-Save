@@ -16,7 +16,7 @@ doctest = false
 soroban-sdk = { workspace = true }
 stellar-save-common = { workspace = true }
 # Optional: enabled only with the `zk` feature flag (see [features] below).
-ed25519-dalek = { version = "2", optional = true, default-features = false }
+ed25519-dalek = { version = "3", optional = true, default-features = false }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
