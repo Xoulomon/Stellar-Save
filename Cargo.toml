@@ -15,11 +15,11 @@ license = "MIT"
 repository = "https://github.com/Xoulomon/Stellar-Save"
 
 [workspace.dependencies]
-soroban-sdk = "23.0.3"
+soroban-sdk = "30.1.0"
 stellar-save-common = { path = "contracts/common" }
-stellar-access = "0.6.0"
-stellar-macros = "0.6.0"
-stellar-tokens = "0.6.0"
+stellar-access = "0.8.0"
+stellar-macros = "0.8.0"
+stellar-tokens = "0.8.0"
 
 [profile.release]
 opt-level = "z"
